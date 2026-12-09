@@ -14,29 +14,40 @@ import (
 	"howett.net/plist"
 )
 
+// systemRootsKeychain holds the roots macOS ships and trusts. /etc/ssl/cert.pem has only a part
+// of them.
+const systemRootsKeychain = "/System/Library/Keychains/SystemRootCertificates.keychain"
+
 // SystemRoots returns the OS trust store as PEM, for tools (PHP) that cannot read it themselves:
-// /etc/ssl/cert.pem (Apple's roots) plus the certificates an administrator or the user explicitly
-// trusts for SSL in their keychains (a company's TLS-inspection CA, mkcert's, Flock's own),
-// without the ones they explicitly distrust. Without the keychain (`security` failing) it is
-// /etc/ssl/cert.pem alone.
+// the roots macOS ships (/etc/ssl/cert.pem and the system roots keychain) plus the certificates
+// an administrator or the user explicitly trusts for SSL in their keychains (a company's
+// TLS-inspection CA, mkcert's, Flock's own), without the ones they explicitly distrust. Without
+// the keychains (`security` failing) it is /etc/ssl/cert.pem alone. The limits Apple puts on
+// single roots of its own (a use, a date of issue) have no place in a PEM bundle, so such a
+// root is trusted like the others.
 func SystemRoots() []byte {
-	base, _ := os.ReadFile("/etc/ssl/cert.pem")
+	file, _ := os.ReadFile("/etc/ssl/cert.pem")
+	shipped := [][]byte{file, findCertificates(systemRootsKeychain)}
 
 	// User trust settings override admin ones (as in macOS' own evaluation).
 	admin, _ := exportTrustSettings("-d")
 	user, _ := exportTrustSettings()
 	decisions := trustDecisions(admin, user)
-	if len(decisions) == 0 {
-		return base
-	}
 
 	// Trust settings name certificates by SHA-1; the certificates themselves are in the
 	// keychains on the user's search list (login and System).
-	keychains, err := exec.Command("/usr/bin/security", "find-certificate", "-a", "-p").Output()
+	return mergeRoots(shipped, findCertificates(), decisions)
+}
+
+// findCertificates returns every certificate of a keychain (none: those on the user's search
+// list) as PEM, or nothing when `security` fails.
+func findCertificates(keychain ...string) []byte {
+	args := append([]string{"find-certificate", "-a", "-p"}, keychain...)
+	out, err := exec.Command("/usr/bin/security", args...).Output()
 	if err != nil {
-		keychains = nil
+		return nil
 	}
-	return mergeRoots(base, keychains, decisions)
+	return out
 }
 
 // exportTrustSettings returns the trust settings of a domain (none: the user's, "-d": admin) as
@@ -139,9 +150,9 @@ func plistInt(v any, def int64) int64 {
 	return def
 }
 
-// mergeRoots returns the certificates of base that aren't denied, followed by those of keychains
-// that are trusted as roots and not in base yet, as PEM.
-func mergeRoots(base, keychains []byte, decisions map[string]trust) []byte {
+// mergeRoots returns the certificates of the shipped sources that aren't denied, followed by
+// those of keychains that are trusted as roots, each certificate once, as PEM.
+func mergeRoots(shipped [][]byte, keychains []byte, decisions map[string]trust) []byte {
 	var out bytes.Buffer
 	seen := map[string]bool{}
 	add := func(data []byte, include func(hash string) bool) {
@@ -163,7 +174,9 @@ func mergeRoots(base, keychains []byte, decisions map[string]trust) []byte {
 			_ = pem.Encode(&out, &pem.Block{Type: "CERTIFICATE", Bytes: block.Bytes})
 		}
 	}
-	add(base, func(hash string) bool { return decisions[hash] != trustDenied })
+	for _, source := range shipped {
+		add(source, func(hash string) bool { return decisions[hash] != trustDenied })
+	}
 	add(keychains, func(hash string) bool { return decisions[hash] == trustRoot })
 	return out.Bytes()
 }
