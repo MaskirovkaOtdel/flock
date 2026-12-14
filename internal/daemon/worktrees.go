@@ -90,7 +90,9 @@ func (d *daemon) syncWorktrees(cfg *config.Config) {
 		if current[filepath.Clean(e.Path)] {
 			continue
 		}
-		if parent, ok := cfg.FindSite(e.Site); ok && parent.NoWorktrees {
+		// A site whose worktrees are off keeps those Flock set up, and their databases, while
+		// their folders exist.
+		if parent, ok := find(e.Site); ok && parent.NoWorktrees {
 			if _, err := os.Stat(e.Path); err == nil {
 				continue
 			}

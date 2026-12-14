@@ -63,3 +63,23 @@ func TestSyncWorktreesPreservesExistingOptedOutWorktreeEntry(t *testing.T) {
 		t.Fatalf("syncWorktrees tried to forget existing opted-out worktree %s", existingWT)
 	}
 }
+
+func TestProjectFilesNoticeAKeptWorktreeBeingDeleted(t *testing.T) {
+	kept := filepath.Join(t.TempDir(), "wt")
+	if err := os.MkdirAll(kept, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d := daemon{cfg: &config.Config{
+		Sites:     []config.Site{{Name: "app", Path: t.TempDir(), NoWorktrees: true}},
+		Worktrees: []config.WorktreeEntry{{Path: kept, Site: "app", Slug: "wt", SetUp: true, Database: "app_wt"}},
+	}}
+	before := d.projectFiles()
+
+	// The worktree isn't served, so nothing else in the fingerprint follows its folder.
+	if err := os.RemoveAll(kept); err != nil {
+		t.Fatal(err)
+	}
+	if d.projectFiles() == before {
+		t.Fatal("deleting a kept worktree did not change the project fingerprint")
+	}
+}
