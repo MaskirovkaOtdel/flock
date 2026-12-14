@@ -2731,6 +2731,10 @@ You can run `flock install` in a terminal, or reinstall Flock.</value>
     <data name="Worktrees_None" xml:space="preserve">
         <value>None</value>
     </data>
+    <data name="Worktrees_NotServed" xml:space="preserve">
+        <value>Flock doesn't serve or set up the git worktrees of {0}.</value>
+        <comment>{0}: the site. Shown while Serve worktrees is off</comment>
+    </data>
     <data name="Worktrees_NotSetUp" xml:space="preserve">
         <value>Flock serves this worktree, but hasn't set it up: its dependencies, .env and database are as they were.</value>
     </data>
@@ -2773,6 +2777,10 @@ You can run `flock install` in a terminal, or reinstall Flock.</value>
     <data name="Worktrees_SeeLog" xml:space="preserve">
         <value>see its log</value>
         <comment>Instead of the error, when there is none</comment>
+    </data>
+    <data name="Worktrees_Serve" xml:space="preserve">
+        <value>Serve worktrees</value>
+        <comment>A switch: Flock serves and sets up the site's git worktrees</comment>
     </data>
     <data name="Worktrees_SetUpAction" xml:space="preserve">
         <value>Set Up</value>

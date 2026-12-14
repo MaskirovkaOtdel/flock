@@ -17619,6 +17619,29 @@
         }
       }
     },
+    "worktrees.not_served %@" : {
+      "comment" : "{site}: the site. Shown while Serve worktrees is off",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flock git worktrees webu %@ neobsluhuje ani nepřipravuje."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flock doesn't serve or set up the git worktrees of %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flock no sirve ni prepara los worktrees de git de %@."
+          }
+        }
+      }
+    },
     "worktrees.own_database_tooltip %@" : {
       "comment" : "{database}: the database",
       "localizations" : {
@@ -17795,6 +17818,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "consulta su registro"
+          }
+        }
+      }
+    },
+    "worktrees.serve" : {
+      "comment" : "A switch: Flock serves and sets up the site's git worktrees",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obsluhovat worktrees"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serve worktrees"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servir worktrees"
           }
         }
       }

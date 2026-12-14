@@ -301,8 +301,9 @@ func registerConfig(mux *http.ServeMux, b Backend) {
 			Reverb *bool   `json:"reverb"`
 			// Root is the document root on this machine, relative to the project ("" lets the
 			// project's .flockrc or detection decide again).
-			Root        *string `json:"root"`
-			NoWorktrees *bool   `json:"no_worktrees"`
+			Root *string `json:"root"`
+			// Worktrees is whether Flock serves and sets up the site's git worktrees.
+			Worktrees *bool `json:"worktrees"`
 		}
 		if err := decodeBody(r, &body); err != nil {
 			writeError(w, http.StatusBadRequest, err)
@@ -364,8 +365,8 @@ func registerConfig(mux *http.ServeMux, b Backend) {
 				}
 				cfg.SetReverb(&site, *body.Reverb)
 			}
-			if body.NoWorktrees != nil {
-				site.NoWorktrees = *body.NoWorktrees
+			if body.Worktrees != nil {
+				site.NoWorktrees = !*body.Worktrees
 			}
 			// A parked site becomes linked so its settings can be stored.
 			site.Parked = false
@@ -660,9 +661,10 @@ type SiteChange struct {
 	Node    *string `json:"node,omitempty"`
 	Server  *string `json:"server,omitempty"`
 	Worker  *string `json:"worker,omitempty"`
-	Reverb      *bool   `json:"reverb,omitempty"`
-	Root        *string `json:"root,omitempty"`
-	NoWorktrees *bool   `json:"no_worktrees,omitempty"`
+	Reverb  *bool   `json:"reverb,omitempty"`
+	Root    *string `json:"root,omitempty"`
+	// Worktrees is whether Flock serves and sets up the site's git worktrees.
+	Worktrees *bool `json:"worktrees,omitempty"`
 }
 
 // Config fetches config.json plus the installed versions.

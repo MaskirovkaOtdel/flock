@@ -2451,6 +2451,9 @@ Můžete v terminálu spustit `flock install`, nebo Flock znovu nainstalovat.</v
     <data name="Worktrees_None" xml:space="preserve">
         <value>Žádný</value>
     </data>
+    <data name="Worktrees_NotServed" xml:space="preserve">
+        <value>Flock git worktrees webu {0} neobsluhuje ani nepřipravuje.</value>
+    </data>
     <data name="Worktrees_NotSetUp" xml:space="preserve">
         <value>Flock tento worktree obsluhuje, ale nepřipravil ho: jeho závislosti, .env a databáze jsou tak, jak byly.</value>
     </data>
@@ -2489,6 +2492,9 @@ Můžete v terminálu spustit `flock install`, nebo Flock znovu nainstalovat.</v
     </data>
     <data name="Worktrees_SeeLog" xml:space="preserve">
         <value>viz jeho log</value>
+    </data>
+    <data name="Worktrees_Serve" xml:space="preserve">
+        <value>Obsluhovat worktrees</value>
     </data>
     <data name="Worktrees_SetUpAction" xml:space="preserve">
         <value>Připravit</value>
