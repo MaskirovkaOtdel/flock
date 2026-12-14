@@ -125,7 +125,10 @@ func TestMergeRootsWithoutTrustSettingsKeepsShippedRoots(t *testing.T) {
 }
 
 func TestSystemRootsIncludesAppleRoots(t *testing.T) {
-	roots := SystemRoots()
+	roots, err := SystemRoots()
+	if err != nil {
+		t.Fatal(err)
+	}
 	pool := x509.NewCertPool()
 	if !pool.AppendCertsFromPEM(roots) || bytes.Count(roots, []byte("BEGIN CERTIFICATE")) < 50 {
 		t.Fatalf("expected Apple's roots, got %d bytes", len(roots))
@@ -142,7 +145,11 @@ func TestSystemRootsIncludesTheSystemRootsKeychain(t *testing.T) {
 	decisions := trustDecisions(admin, user)
 
 	inBundle := map[string]bool{}
-	for rest := SystemRoots(); ; {
+	roots, err := SystemRoots()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rest := roots; ; {
 		var block *pem.Block
 		if block, rest = pem.Decode(rest); block == nil {
 			break
@@ -165,5 +172,26 @@ func TestSystemRootsIncludesTheSystemRootsKeychain(t *testing.T) {
 			continue
 		}
 		t.Errorf("system root %q is missing from the bundle", cert.Subject.CommonName)
+	}
+}
+
+func TestExportTrustSettingsOfADomainWithoutThemIsNotAnError(t *testing.T) {
+	for name, domain := range map[string][]string{"user": nil, "admin": {"-d"}} {
+		if _, err := exportTrustSettings(domain...); err != nil {
+			t.Errorf("%s: want its trust settings or none, got %v", name, err)
+		}
+	}
+}
+
+func TestSystemRootsReportsTrustSettingsThatCannotBeRead(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir()+"/missing")
+
+	roots, err := SystemRoots()
+
+	if err == nil {
+		t.Fatal("want an error when the trust settings can't be exported")
+	}
+	if !x509.NewCertPool().AppendCertsFromPEM(roots) {
+		t.Error("want the shipped roots beside the error")
 	}
 }

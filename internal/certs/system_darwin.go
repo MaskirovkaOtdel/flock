@@ -7,6 +7,8 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -25,18 +27,25 @@ const systemRootsKeychain = "/System/Library/Keychains/SystemRootCertificates.ke
 // the keychains (`security` failing) it is /etc/ssl/cert.pem alone. The limits Apple puts on
 // single roots of its own (a use, a date of issue) have no place in a PEM bundle, so such a
 // root is trusted like the others.
-func SystemRoots() []byte {
+//
+// An error says the trust settings could not be read. The roots returned with it may then hold
+// one that is distrusted, so they are only for a bundle that has to be written anyway.
+func SystemRoots() ([]byte, error) {
 	file, _ := os.ReadFile("/etc/ssl/cert.pem")
 	shipped := [][]byte{file, findCertificates(systemRootsKeychain)}
 
 	// User trust settings override admin ones (as in macOS' own evaluation).
-	admin, _ := exportTrustSettings("-d")
-	user, _ := exportTrustSettings()
+	admin, adminErr := exportTrustSettings("-d")
+	user, userErr := exportTrustSettings()
 	decisions := trustDecisions(admin, user)
 
 	// Trust settings name certificates by SHA-1; the certificates themselves are in the
 	// keychains on the user's search list (login and System).
-	return mergeRoots(shipped, findCertificates(), decisions)
+	roots := mergeRoots(shipped, findCertificates(), decisions)
+	if err := errors.Join(adminErr, userErr); err != nil {
+		return roots, fmt.Errorf("reading the trust settings of macOS: %w", err)
+	}
+	return roots, nil
 }
 
 // findCertificates returns every certificate of a keychain (none: those on the user's search
@@ -51,7 +60,7 @@ func findCertificates(keychain ...string) []byte {
 }
 
 // exportTrustSettings returns the trust settings of a domain (none: the user's, "-d": admin) as
-// a plist. A domain without trust settings is an error.
+// a plist, nothing for a domain without trust settings.
 func exportTrustSettings(domain ...string) ([]byte, error) {
 	f, err := os.CreateTemp("", "flock-trust-*.plist")
 	if err != nil {
@@ -62,10 +71,28 @@ func exportTrustSettings(domain ...string) ([]byte, error) {
 	defer os.Remove(path)
 
 	args := append(append([]string{"trust-settings-export"}, domain...), path)
-	if err := exec.Command("/usr/bin/security", args...).Run(); err != nil {
-		return nil, err
+	if out, err := exec.Command("/usr/bin/security", args...).CombinedOutput(); err != nil {
+		if strings.Contains(string(out), noTrustSettingsMessage()) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("security %s: %w: %s", strings.Join(args, " "), err, bytes.TrimSpace(out))
 	}
 	return os.ReadFile(path)
+}
+
+// errNoTrustSettings is errSecNoTrustSettings, the answer of a domain without trust settings.
+const errNoTrustSettings = "-25263"
+
+// noTrustSettingsMessage returns the words `security` has for errSecNoTrustSettings. macOS
+// translates them, so they are asked for instead of written here.
+func noTrustSettingsMessage() string {
+	out, err := exec.Command("/usr/bin/security", "error", errNoTrustSettings).CombinedOutput()
+	if _, message, found := strings.Cut(string(out), " "+errNoTrustSettings+" "); err == nil && found {
+		if message = strings.TrimSpace(message); message != "" {
+			return message
+		}
+	}
+	return "No Trust Settings were found."
 }
 
 type trust int

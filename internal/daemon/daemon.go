@@ -606,11 +606,14 @@ func (d *daemon) reload() error {
 	if err != nil {
 		return fmt.Errorf("certificate authority: %w", err)
 	}
-	if err := ca.WriteBundle(php.CABundle(d.root), certs.SystemRoots()); err != nil {
+	var warnings []string
+	roots, rootsErr := certs.SystemRoots()
+	if warning, err := writeCABundle(ca, php.CABundle(d.root), roots, rootsErr); err != nil {
 		return err
+	} else if warning != "" {
+		warnings = append(warnings, warning)
 	}
 
-	var warnings []string
 	// Linux browsers keep their own trust stores, and one installed since `flock install` lacks the CA.
 	if err := trustInBrowsers(ca.CertPath()); err != nil {
 		warnings = append(warnings, "browsers don't trust Flock's HTTPS certificates: "+err.Error())
@@ -1432,4 +1435,17 @@ func extensionsProblem(root, dir, minor string) string {
 		return fmt.Sprintf("Requires the PHP extension %s, which Flock's PHP %s doesn't include", missing[0], minor)
 	}
 	return fmt.Sprintf("Requires the PHP extensions %s, which Flock's PHP %s doesn't include", strings.Join(missing, ", "), minor)
+}
+
+// writeCABundle writes the CA bundle of PHP and Node from the system's roots. Roots that come
+// with an error may hold one the user distrusts: a bundle that exists is then kept as it is, and
+// only a missing one is written, as PHP verifies nothing without it. The error is the warning.
+func writeCABundle(ca *certs.CA, path string, roots []byte, rootsErr error) (warning string, err error) {
+	if rootsErr != nil {
+		warning = "PHP's trusted certificates may be out of date: " + rootsErr.Error()
+		if exists(path) {
+			return warning, nil
+		}
+	}
+	return warning, ca.WriteBundle(path, roots)
 }
