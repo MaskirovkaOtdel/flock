@@ -2080,6 +2080,9 @@ msgstr "Vycházet z"
 msgid "worktrees.new_title"
 msgstr "Nový worktree webu {site}"
 
+msgid "worktrees.not_served"
+msgstr "Flock git worktrees webu {site} neobsluhuje ani nepřipravuje."
+
 msgid "worktrees.own_database"
 msgstr "vlastní databáze"
 
@@ -2106,6 +2109,9 @@ msgstr "Znovu spustit přípravu"
 
 msgid "worktrees.see_log"
 msgstr "viz jeho log"
+
+msgid "worktrees.serve"
+msgstr "Obsluhovat worktrees"
 
 msgid "worktrees.set_up_action"
 msgstr "Připravit"

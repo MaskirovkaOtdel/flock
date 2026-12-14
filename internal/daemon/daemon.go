@@ -450,7 +450,9 @@ var projectWatchInterval = 3 * time.Second
 // projectFiles fingerprints the sites, so folders added to or removed from a parked path count,
 // their project files (.flockrc, .nvmrc, .node-version, also in parent directories) by size and
 // modification time, which of the files that decide their document root exist, and whether the
-// project has Laravel Reverb, so installing it offers Reverb without another change.
+// project has Laravel Reverb, so installing it offers Reverb without another change. Also whether
+// the worktrees kept for a site whose worktrees are off still exist: they aren't among the sites,
+// and one whose folder is gone is forgotten (see syncWorktrees).
 func (d *daemon) projectFiles() string {
 	d.mu.Lock()
 	cfg := d.cfg
@@ -487,6 +489,12 @@ func (d *daemon) projectFiles() string {
 			if info, err := os.Stat(file); err == nil {
 				fmt.Fprintf(&b, "%s %d %d\n", file, info.Size(), info.ModTime().UnixNano())
 			}
+		}
+	}
+	for _, e := range cfg.Worktrees {
+		if parent, ok := find(e.Site); ok && parent.NoWorktrees {
+			_, err := os.Stat(e.Path)
+			fmt.Fprintf(&b, "worktree %s gone=%t\n", e.Path, err != nil)
 		}
 	}
 	return b.String()
@@ -703,7 +711,7 @@ func (d *daemon) reload() error {
 		version := phpVersion.Version
 		status := api.SiteStatus{
 			Name: site.Name, Domain: domain, Path: site.Path, Secured: site.Secured, Parked: site.Parked,
-			Parent: site.Parent, Branch: site.Branch,
+			Parent: site.Parent, Branch: site.Branch, Worktrees: !site.NoWorktrees,
 			PHP: version, PHPSource: phpVersion.Source, PHPPinned: phpVersion.Pinned, PHPFile: phpVersion.File,
 			Node: nodeVersion.Version, NodeSource: nodeVersion.Source, NodePinned: nodeVersion.Pinned, NodeFile: nodeVersion.File,
 			NodeShadowed: nodeVersion.Shadowed, Domains: []api.SiteDomain{},

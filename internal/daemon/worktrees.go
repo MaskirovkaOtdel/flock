@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -86,7 +87,17 @@ func (d *daemon) syncWorktrees(cfg *config.Config) {
 		}
 	}
 	for _, e := range cfg.Worktrees {
-		if !current[filepath.Clean(e.Path)] && d.forgetting(e.Path) {
+		if current[filepath.Clean(e.Path)] {
+			continue
+		}
+		// A site whose worktrees are off keeps those Flock set up, and their databases, while
+		// their folders exist.
+		if parent, ok := find(e.Site); ok && parent.NoWorktrees {
+			if _, err := os.Stat(e.Path); err == nil {
+				continue
+			}
+		}
+		if d.forgetting(e.Path) {
 			go d.forgetGone(cfg, e)
 		}
 	}
@@ -337,6 +348,9 @@ func (d *daemon) CreateWorktree(ctx context.Context, req api.WorktreeCreate) (ap
 	site, err := d.mainSite(req.Site)
 	if err != nil {
 		return api.WorktreeCreated{}, err
+	}
+	if site.NoWorktrees {
+		return api.WorktreeCreated{}, fmt.Errorf("%w: worktree serving is off for %s", api.ErrConflict, site.Name)
 	}
 	if runningAsRoot() {
 		return api.WorktreeCreated{}, fmt.Errorf("%w: Flock runs as root here, so it doesn't create worktrees: use `git worktree add`", api.ErrConflict)

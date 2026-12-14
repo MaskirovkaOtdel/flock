@@ -2207,6 +2207,10 @@ msgstr "Start from"
 msgid "worktrees.new_title"
 msgstr "New Worktree of {site}"
 
+#. {site}: the site. Shown while Serve worktrees is off
+msgid "worktrees.not_served"
+msgstr "Flock doesn't serve or set up the git worktrees of {site}."
+
 msgid "worktrees.own_database"
 msgstr "own database"
 
@@ -2237,6 +2241,10 @@ msgstr "Run Setup Again"
 #. Instead of the error, when there is none
 msgid "worktrees.see_log"
 msgstr "see its log"
+
+#. A switch: Flock serves and sets up the site's git worktrees
+msgid "worktrees.serve"
+msgstr "Serve worktrees"
 
 msgid "worktrees.set_up_action"
 msgstr "Set Up"

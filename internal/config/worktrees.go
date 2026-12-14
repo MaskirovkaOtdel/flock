@@ -208,6 +208,9 @@ func (c *Config) worktreeSites(byName map[string]Site) {
 				}
 				delete(byName, owner)
 			}
+			if parent.NoWorktrees {
+				continue
+			}
 
 			slug := WorktreeSlug(wt.Branch)
 			if slug == "" {

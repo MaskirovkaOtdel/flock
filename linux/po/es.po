@@ -2066,6 +2066,9 @@ msgstr "Partir de"
 msgid "worktrees.new_title"
 msgstr "Nuevo worktree de {site}"
 
+msgid "worktrees.not_served"
+msgstr "Flock no sirve ni prepara los worktrees de git de {site}."
+
 msgid "worktrees.own_database"
 msgstr "base de datos propia"
 
@@ -2092,6 +2095,9 @@ msgstr "Volver a preparar"
 
 msgid "worktrees.see_log"
 msgstr "consulta su registro"
+
+msgid "worktrees.serve"
+msgstr "Servir worktrees"
 
 msgid "worktrees.set_up_action"
 msgstr "Preparar"
