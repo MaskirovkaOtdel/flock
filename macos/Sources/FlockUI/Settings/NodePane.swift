@@ -241,7 +241,7 @@ private struct NodeReleaseRow: View {
 
     /// The first `buttons` of what the line offers as buttons, the rest in the menu.
     private func installedActions(buttons: Int) -> some View {
-        HStack {
+        HStack(spacing: 10) {
             ForEach(offered.prefix(buttons), id: \.self) { action in
                 switch action {
                 case .update:
