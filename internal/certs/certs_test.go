@@ -288,3 +288,54 @@ func checkSiteTLSCertificate(t *testing.T, ca *CA, certPath, keyPath string) {
 		t.Fatal(err)
 	}
 }
+
+func TestWriteBundleReplacesTheFileInOneStep(t *testing.T) {
+	dir := t.TempDir()
+	ca, err := Ensure(filepath.Join(dir, "ca"), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.ReadFile(ca.CertPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundles := filepath.Join(dir, "bundles")
+	if err := os.Mkdir(bundles, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bundle := filepath.Join(bundles, "cacert.pem")
+
+	for _, system := range []string{"first roots\n", "second roots\n"} {
+		if err := ca.WriteBundle(bundle, []byte(system)); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := os.ReadFile(bundle); string(got) != system+string(root) {
+			t.Errorf("want %q and the Flock root, got %q", system, got)
+		}
+	}
+	if entries, _ := os.ReadDir(bundles); len(entries) != 1 {
+		t.Errorf("want the bundle alone in its directory, got %d entries", len(entries))
+	}
+}
+
+func TestWriteBundleThatFailsLeavesNothingBehind(t *testing.T) {
+	dir := t.TempDir()
+	ca, err := Ensure(filepath.Join(dir, "ca"), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundles := filepath.Join(dir, "bundles")
+	// A directory that isn't empty can't be replaced by a file.
+	bundle := filepath.Join(bundles, "cacert.pem")
+	if err := os.MkdirAll(filepath.Join(bundle, "in the way"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := ca.WriteBundle(bundle, []byte("roots\n")); err == nil {
+		t.Fatal("want an error when the bundle can't be put in place")
+	}
+
+	if entries, _ := os.ReadDir(bundles); len(entries) != 1 {
+		t.Errorf("want no temporary file left, got %d entries", len(entries))
+	}
+}
