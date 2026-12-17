@@ -151,10 +151,12 @@ func probeService(id string, port int) error {
 		if !strings.Contains(string(buf[:n]), "capabilities") {
 			return fmt.Errorf("no AMQP Connection.Start: %q", buf[:n])
 		}
-		// The management UI, which starts after the broker.
+		// The management UI, which starts after the broker. Each attempt has its own time limit:
+		// a listener that accepts and then says nothing would otherwise hold up the whole wait.
+		client := &http.Client{Timeout: 5 * time.Second}
 		var last error
 		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(time.Second) {
-			resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/", rabbitmqManagementPort(port)))
+			resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/", rabbitmqManagementPort(port)))
 			if err == nil {
 				resp.Body.Close()
 				return nil
