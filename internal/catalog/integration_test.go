@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -133,6 +134,34 @@ func probeService(id string, port int) error {
 		if err != nil || n < 6 || buf[4] != 10 {
 			return fmt.Errorf("no MySQL greeting: %q %v", buf[:n], err)
 		}
+	case "rabbitmq":
+		// The server answers the AMQP 0-9-1 header with Connection.Start, which begins with what
+		// it can do.
+		conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+		if _, err := conn.Write([]byte("AMQP\x00\x00\x09\x01")); err != nil {
+			return err
+		}
+		buf := make([]byte, 100)
+		n, _ := io.ReadFull(conn, buf)
+		if !strings.Contains(string(buf[:n]), "capabilities") {
+			return fmt.Errorf("no AMQP Connection.Start: %q", buf[:n])
+		}
+		// The management UI, which starts after the broker.
+		var last error
+		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(time.Second) {
+			resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/", rabbitmqManagementPort(port)))
+			if err == nil {
+				resp.Body.Close()
+				return nil
+			}
+			last = err
+		}
+		return last
 	case "mongodb":
 		conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
 		if err != nil {
