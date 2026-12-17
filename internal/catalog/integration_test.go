@@ -1,9 +1,11 @@
 package catalog
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
+	"math/rand"
 	"net"
 	"net/http"
 	"os"
@@ -57,6 +59,9 @@ func TestIntegrationInstallAndRun(t *testing.T) {
 			}
 
 			port := freePort(t)
+			if k.ID == "rabbitmq" {
+				port = rabbitmqFreePort(t)
+			}
 			if ok, why := m.Available(k); !ok {
 				t.Skip(why)
 			}
@@ -100,6 +105,28 @@ func TestIntegrationInstallAndRun(t *testing.T) {
 			}
 		})
 	}
+}
+
+// rabbitmqFreePort returns a port that is free right now together with the ports RabbitMQ takes
+// above it. The ports the system hands out (freePort) are mostly too high to leave room for
+// those, on macOS and Windows always.
+func rabbitmqFreePort(t *testing.T) int {
+	t.Helper()
+	free := func(port int) bool {
+		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		if err != nil {
+			return false
+		}
+		ln.Close()
+		return true
+	}
+	for port := 20000 + rand.Intn(10000); port < 40000; port++ {
+		if free(port) && free(rabbitmqManagementPort(port)) && free(rabbitmqDistPort(port)) && free(rabbitmqEpmdPort(port)) {
+			return port
+		}
+	}
+	t.Fatal("no free ports for RabbitMQ")
+	return 0
 }
 
 // probeService checks that the server on port speaks its protocol.
@@ -146,9 +173,12 @@ func probeService(id string, port int) error {
 		if _, err := conn.Write([]byte("AMQP\x00\x00\x09\x01")); err != nil {
 			return err
 		}
+		// A method frame (1) on channel 0, whose payload starts with class 10 (connection),
+		// method 10 (start).
 		buf := make([]byte, 100)
 		n, _ := io.ReadFull(conn, buf)
-		if !strings.Contains(string(buf[:n]), "capabilities") {
+		if n < 11 || !bytes.Equal(buf[:3], []byte{1, 0, 0}) || !bytes.Equal(buf[7:11], []byte{0, 10, 0, 10}) ||
+			!strings.Contains(string(buf[:n]), "capabilities") {
 			return fmt.Errorf("no AMQP Connection.Start: %q", buf[:n])
 		}
 		// The management UI, which starts after the broker. Each attempt has its own time limit:
@@ -157,11 +187,15 @@ func probeService(id string, port int) error {
 		var last error
 		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(time.Second) {
 			resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/", rabbitmqManagementPort(port)))
-			if err == nil {
-				resp.Body.Close()
+			if err != nil {
+				last = err
+				continue
+			}
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
 				return nil
 			}
-			last = err
+			last = fmt.Errorf("the management UI answered %s", resp.Status)
 		}
 		return last
 	case "mongodb":
