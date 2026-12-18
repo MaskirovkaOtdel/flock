@@ -316,5 +316,31 @@ func writeLines(path string, lines []string) error {
 			kept = append(kept, line)
 		}
 	}
-	return os.WriteFile(path, []byte(strings.Join(kept, "\n")+"\n"), 0o644)
+	return replaceFile(path, []byte(strings.Join(kept, "\n")+"\n"), 0o644)
+}
+
+// replaceFile writes data to a temporary file beside path and renames it to path, so that a
+// write that fails leaves path as it was (the same pattern as internal/certs).
+func replaceFile(path string, data []byte, mode os.FileMode) (err error) {
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = tmp.Close()
+			_ = os.Remove(tmp.Name())
+		}
+	}()
+
+	if _, err = tmp.Write(data); err != nil {
+		return err
+	}
+	if err = tmp.Chmod(mode); err != nil {
+		return err
+	}
+	if err = tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }

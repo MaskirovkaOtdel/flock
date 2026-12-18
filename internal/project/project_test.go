@@ -154,3 +154,51 @@ func TestPinningInAWorktreeIsRefusedWhileItsSiteSetsTheVersionInFlock(t *testing
 		t.Fatalf("pin in a worktree of a site without isolation: %q %v %v", file, lifted, err)
 	}
 }
+
+// TestSetKeyReplacesTheFile pins down that .flockrc rewrites are atomic: the new content is
+// written to a temporary file and renamed over the old one, so the file is replaced rather
+// than truncated in place, and no temporary file is left behind.
+func TestSetKeyReplacesTheFile(t *testing.T) {
+	dir := t.TempDir()
+	rc := filepath.Join(dir, RC)
+	write(t, rc, "php=8.3\n")
+
+	before, err := os.Stat(rc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := setKey(rc, PHP, "8.4"); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, rc); got != "php=8.4\n" {
+		t.Fatalf("content after setKey: %q", got)
+	}
+	after, err := os.Stat(rc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if os.SameFile(before, after) {
+		t.Fatal("setKey rewrote .flockrc in place; want a temp file renamed over it")
+	}
+	if after.Mode().Perm() != 0o644 {
+		t.Fatalf("mode after setKey: %v", after.Mode().Perm())
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != RC {
+		names := make([]string, len(entries))
+		for i, e := range entries {
+			names[i] = e.Name()
+		}
+		t.Fatalf("files left in the project dir: %v", names)
+	}
+
+	if err := deleteKey(rc, PHP); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(rc); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf(".flockrc with no settings left: %v", err)
+	}
+}
