@@ -82,20 +82,36 @@ func New() *Supervisor {
 // Ensure starts spec, or restarts it when it is running with a different spec.
 // It reports whether a (re)start happened.
 func (s *Supervisor) Ensure(spec Spec) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if p, ok := s.procs[spec.Name]; ok {
-		if same(p.spec, spec) {
-			return false
+	restarted := false
+	for {
+		s.mu.Lock()
+		old, ok := s.procs[spec.Name]
+		if ok && same(old.spec, spec) {
+			s.mu.Unlock()
+			return restarted
 		}
-		p.halt()
-	}
+		if ok {
+			// Take the old process out of the map before halting it: halting
+			// can wait ~15s on a stubborn process, and the map - and with it
+			// Status, Running and Paths - must not stay locked for that long.
+			// Owning the map entry is what makes this the only halt of the
+			// process; the loop re-checks the map afterwards, so a process
+			// ensured under the same name while this one was halting is seen
+			// (and kept, when its spec matches) instead of being overwritten.
+			delete(s.procs, spec.Name)
+			s.mu.Unlock()
+			old.halt()
+			restarted = true
+			continue
+		}
 
-	p := &proc{spec: spec, stop: make(chan struct{}), done: make(chan struct{})}
-	s.procs[spec.Name] = p
-	go p.run()
-	return true
+		p := &proc{spec: spec, stop: make(chan struct{}), done: make(chan struct{})}
+		s.procs[spec.Name] = p
+		s.mu.Unlock()
+
+		go p.run()
+		return true
+	}
 }
 
 // Running lists the names of supervised processes.
@@ -141,14 +157,29 @@ func (s *Supervisor) Status() []ProcStatus {
 // Retain stops every process whose name is not in keep.
 func (s *Supervisor) Retain(keep map[string]bool) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
+	var removed []*proc
 	for name, p := range s.procs {
 		if !keep[name] {
-			p.halt()
+			removed = append(removed, p)
 			delete(s.procs, name)
 		}
 	}
+	s.mu.Unlock()
+
+	// Halt outside the lock, and all at once: one stubborn process can take
+	// ~15s to stop (10s kill timeout plus the tree settle), and neither the
+	// other supervisor operations nor the other halts should have to wait
+	// for it in turn. Deleting a process from the map above is what hands
+	// its halt to this call, so every process is still halted exactly once.
+	var wg sync.WaitGroup
+	for _, p := range removed {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			p.halt()
+		}()
+	}
+	wg.Wait()
 }
 
 // StopAll stops every process and waits for them to exit.
