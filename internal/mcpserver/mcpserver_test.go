@@ -297,11 +297,32 @@ func TestToolsAndAnnotations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// destructive says, for every tool that changes something, whether clients
+	// should treat it as destructive: proxy_site persists a command the daemon
+	// runs, proxy_server starts and stops that command, and update_site can
+	// remove pins and isolation and overwrite how a site is served. The rest
+	// only ever add or set.
+	destructive := map[string]bool{
+		"service": false, "install_version": false, "link_site": false,
+		"proxy_site": true, "proxy_server": true, "update_site": true,
+		"set_debugging": false, "create_database": false, "postgres_extension": false,
+		"create_worktree": false, "setup_worktree": false,
+	}
 	readOnly := map[string]bool{}
 	for _, tool := range res.Tools {
 		readOnly[tool.Name] = tool.Annotations != nil && tool.Annotations.ReadOnlyHint
-		if tool.Annotations != nil && !tool.Annotations.ReadOnlyHint && (tool.Annotations.DestructiveHint == nil || *tool.Annotations.DestructiveHint) {
-			t.Errorf("%s may be destructive; Flock's tools never remove anything", tool.Name)
+		if readOnly[tool.Name] {
+			continue
+		}
+		want, ok := destructive[tool.Name]
+		if !ok {
+			t.Errorf("%s changes things but has no destructive expectation in this test", tool.Name)
+			continue
+		}
+		if tool.Annotations == nil || tool.Annotations.DestructiveHint == nil {
+			t.Errorf("%s does not say whether it is destructive", tool.Name)
+		} else if *tool.Annotations.DestructiveHint != want {
+			t.Errorf("%s has DestructiveHint %v, want %v", tool.Name, *tool.Annotations.DestructiveHint, want)
 		}
 	}
 	for _, name := range []string{"status", "site_info", "list_sites", "list_services", "list_php_versions", "list_node_versions",

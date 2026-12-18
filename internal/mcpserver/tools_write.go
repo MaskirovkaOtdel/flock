@@ -28,6 +28,12 @@ func additive(idempotent bool) *mcp.ToolAnnotations {
 	return &mcp.ToolAnnotations{DestructiveHint: ptr(false), IdempotentHint: idempotent, OpenWorldHint: ptr(false)}
 }
 
+// destructive marks tools that change something and can overwrite or remove
+// what an earlier call set up, or run a command: clients should ask first.
+func destructive(idempotent bool) *mcp.ToolAnnotations {
+	return &mcp.ToolAnnotations{DestructiveHint: ptr(true), IdempotentHint: idempotent, OpenWorldHint: ptr(false)}
+}
+
 // schema infers T's input schema and restricts some of its properties to fixed values.
 func schema[T any](enums map[string][]any) *jsonschema.Schema {
 	s, err := jsonschema.For[T](nil)
@@ -70,13 +76,13 @@ func (s *server) addWriteTools(srv *mcp.Server) {
 			"http(s)://<name>.test: every request, WebSocket upgrades included, passes to the upstream with its Host header. " +
 			"Proxying a name again changes its upstream. With a command, Flock can start and stop the server " +
 			"(proxy_server); without one, start the server yourself.",
-		Annotations: additive(true),
+		Annotations: destructive(true),
 	}, s.proxySite)
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "proxy_server",
 		Description: "Start or stop the server of a proxy that has a command (see proxy_site); its output is the service log the proxy's command names.",
-		Annotations: additive(false),
+		Annotations: destructive(false),
 		InputSchema: schema[proxyServerIn](map[string][]any{"action": {"start", "stop"}}),
 	}, s.proxyServer)
 
@@ -94,7 +100,7 @@ func (s *server) addWriteTools(srv *mcp.Server) {
 			"- restart: restart a FrankenPHP site's process, e.g. so Octane workers load changed code, or a Node.js, Rust or Go app's dev server.\n" +
 			"- restart_reverb: restart the site's Reverb server, e.g. so it loads changed code.\n" +
 			"- stop: stop a Node.js, Rust or Go app's dev server until the site's next request (it also stops after 30 idle minutes).",
-		Annotations: additive(false),
+		Annotations: destructive(false),
 		InputSchema: schema[updateSiteIn](map[string][]any{
 			"action": {"secure", "unsecure", "isolate", "unisolate", "pin", "unpin", "add_domain", "set_server", "set_type", "reverb_on", "reverb_off", "restart", "restart_reverb", "stop"},
 			"type":   {"php", "node", "rust", "go"},
