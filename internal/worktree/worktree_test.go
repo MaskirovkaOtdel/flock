@@ -258,9 +258,27 @@ func TestCreateMakesTheWorktreeWhereFlockYmlSays(t *testing.T) {
 		t.Fatalf("a new name: %q %q %v", path, branch, err)
 	}
 
+	// A new branch from a named start point: created, and at that commit.
+	fromPath := filepath.Join(t.TempDir(), "frommain")
+	if _, branch, err = Create(ctx, site, "acme", "from-main", "main", fromPath); err != nil || branch != "from-main" {
+		t.Fatalf("a new branch from main: %q %v", branch, err)
+	}
+	// A start point git would read as an option is refused before anything is made:
+	// no folder, no branch.
+	dashPath := filepath.Join(t.TempDir(), "dash")
+	if _, _, err := Create(ctx, site, "acme", "from-dash", "--no-checkout", dashPath); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a --no-checkout start point: want ErrInvalid, got %v", err)
+	}
+	if exists(dashPath) {
+		t.Errorf("a refused start point left a worktree at %s", dashPath)
+	}
+
 	branches, err := ListBranches(ctx, site)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if slices.Contains(branches.Local, "from-dash") {
+		t.Errorf("a refused start point left a branch behind: %+v", branches)
 	}
 	if !slices.Contains(branches.Local, "existing") || !slices.Contains(branches.Local, branch) || branches.Remote == nil {
 		t.Errorf("branches: %+v", branches)
@@ -270,10 +288,13 @@ func TestCreateMakesTheWorktreeWhereFlockYmlSays(t *testing.T) {
 	}
 
 	for _, c := range []struct{ branch, from, path string }{
-		{"feature/auth", "", ""},                 // checked out already
-		{"existing", "main", t.TempDir() + "/y"}, // can't start from elsewhere
-		{"bad..name", "", ""},                    // not a branch name
-		{"other", "", filepath.Dir(site)},        // the folder exists
+		{"feature/auth", "", ""},                            // checked out already
+		{"existing", "main", t.TempDir() + "/y"},            // can't start from elsewhere
+		{"bad..name", "", ""},                               // not a branch name
+		{"other", "", filepath.Dir(site)},                   // the folder exists
+		{"from-orphan", "--orphan", t.TempDir() + "/o"},     // an option, not a start point
+		{"from-missing", "no-such-ref", t.TempDir() + "/m"}, // does not name a commit
+		{"from-dash-sha", "-HEAD", t.TempDir() + "/d"},      // a leading dash, however it reads
 	} {
 		if _, _, err := Create(ctx, site, "acme", c.branch, c.from, c.path); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%+v: want ErrInvalid, got %v", c, err)

@@ -56,6 +56,18 @@ func Create(ctx context.Context, site, siteName, branch, from, path string) (str
 	if slug == "" || strings.HasPrefix(branch, "-") || exec.CommandContext(ctx, "git", "check-ref-format", "--branch", branch).Run() != nil {
 		return "", "", invalid("%q can't name a branch", branch)
 	}
+	// The start point goes to git as a bare argument, like the branch: a leading dash would be
+	// read as an option (--no-checkout makes an empty worktree, --orphan changes the branch
+	// semantics), and anything that does not resolve to a commit is a caller error, not a
+	// worktree to guess at.
+	if from != "" {
+		if strings.HasPrefix(from, "-") {
+			return "", "", invalid("%q can't be a start point", from)
+		}
+		if exec.CommandContext(ctx, "git", "-C", site, "rev-parse", "--verify", "--quiet", from+"^{commit}").Run() != nil {
+			return "", "", invalid("%q doesn't name a commit", from)
+		}
+	}
 	path = at(branch)
 	path = abs(site, path)
 	if exists(path) {
