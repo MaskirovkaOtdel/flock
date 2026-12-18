@@ -227,11 +227,17 @@ func TestUnknownHostsGetTheCatchAllPage(t *testing.T) {
 }
 
 func TestReloadReportsSitesWithMissingPHP(t *testing.T) {
-	root, cfg := testRoot(t, nil)
+	root, _ := testRoot(t, nil)
 	client := startDaemon(t, root)
 
-	cfg.Upsert(config.Site{Name: "app", Path: t.TempDir(), PHP: "7.0"})
-	if err := cfg.Save(root); err != nil {
+	// The daemon saved config.json itself while starting, so the handle from testRoot is
+	// stale: load it again before editing, as a writer has to now.
+	fresh, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh.Upsert(config.Site{Name: "app", Path: t.TempDir(), PHP: "7.0"})
+	if err := fresh.Save(root); err != nil {
 		t.Fatal(err)
 	}
 
@@ -245,11 +251,15 @@ func TestReloadReportsSitesWithMissingPHP(t *testing.T) {
 }
 
 func TestReloadSaysWhyAnEnabledReverbServerCantRun(t *testing.T) {
-	root, cfg := testRoot(t, nil)
+	root, _ := testRoot(t, nil)
 	client := startDaemon(t, root)
 
-	cfg.Upsert(config.Site{Name: "app", Path: t.TempDir(), PHP: "7.0", Reverb: true, ReverbPort: freePort(t)})
-	if err := cfg.Save(root); err != nil {
+	fresh, err := config.Load(root) // the testRoot handle is stale once the daemon has started
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh.Upsert(config.Site{Name: "app", Path: t.TempDir(), PHP: "7.0", Reverb: true, ReverbPort: freePort(t)})
+	if err := fresh.Save(root); err != nil {
 		t.Fatal(err)
 	}
 
@@ -404,11 +414,15 @@ func TestBusyPortsBecomeWarningsAndRecover(t *testing.T) {
 }
 
 func TestReloadMovesServicesToNewPorts(t *testing.T) {
-	root, cfg := testRoot(t, nil)
+	root, _ := testRoot(t, nil)
 	client := startDaemon(t, root)
 
-	cfg.Ports.SMTP = freePort(t)
-	if err := cfg.Save(root); err != nil {
+	fresh, err := config.Load(root) // the testRoot handle is stale once the daemon has started
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh.Ports.SMTP = freePort(t)
+	if err := fresh.Save(root); err != nil {
 		t.Fatal(err)
 	}
 
@@ -416,7 +430,7 @@ func TestReloadMovesServicesToNewPorts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status.Mail != "127.0.0.1:"+strconv.Itoa(cfg.Ports.SMTP) {
+	if status.Mail != "127.0.0.1:"+strconv.Itoa(fresh.Ports.SMTP) {
 		t.Fatalf("mail did not move: %s (warnings %v)", status.Mail, status.Warnings)
 	}
 }

@@ -3,6 +3,8 @@
 package config
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,6 +49,11 @@ type Config struct {
 	// Flock first looked for worktrees: older ones are served, but only set up when asked.
 	Worktrees      []WorktreeEntry `json:"worktrees,omitempty"`
 	WorktreesSince time.Time       `json:"worktrees_since,omitzero"`
+
+	// loadedDigest is the hash of config.json as Load read it ("" for a config that did not
+	// come from Load). Save compares it against the file on disk so a writer holding a stale
+	// snapshot refuses instead of silently discarding edits another writer saved in between.
+	loadedDigest string
 }
 
 // Ports are the local ports Flock's services listen on.
@@ -271,6 +278,7 @@ func Load(root string) (*Config, error) {
 	if err := json.Unmarshal(data, cfg); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", file(root), err)
 	}
+	cfg.loadedDigest = digest(data)
 	for i := range cfg.Sites {
 		cfg.Sites[i].Type = cfg.Sites[i].Kind()
 	}
@@ -304,7 +312,19 @@ func (c *Config) UsedPorts(except string) map[int]string {
 	return used
 }
 
-// Save writes the config atomically.
+// ErrChanged is returned by Save when config.json changed on disk after this config was
+// loaded: saving would silently discard the other writer's edits, so the caller has to load
+// again and re-apply its change instead.
+var ErrChanged = errors.New("config.json changed since it was loaded")
+
+func digest(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// Save writes the config atomically: a temp file of its own (writers used to share one
+// config.json.tmp, and one renaming it away failed the other's save), synced to disk before
+// it is renamed over config.json.
 func (c *Config) Save(root string) error {
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return err
@@ -314,13 +334,39 @@ func (c *Config) Save(root string) error {
 	if err != nil {
 		return err
 	}
+	data = append(data, '\n')
 
-	tmp := file(root) + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
+	if c.loadedDigest != "" {
+		current, err := readFile(file(root))
+		if err != nil || digest(current) != c.loadedDigest {
+			return fmt.Errorf("%w: load it again and re-apply the change", ErrChanged)
+		}
+	}
+
+	tmp, err := os.CreateTemp(root, "config.json.*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName) // gone once renamed; clears the temp file up after a failed save
+
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
 		return err
 	}
 
-	return replaceFile(tmp, file(root))
+	if err := replaceFile(tmpName, file(root)); err != nil {
+		return err
+	}
+	c.loadedDigest = digest(data)
+	return nil
 }
 
 // Domain is the primary hostname of a site.

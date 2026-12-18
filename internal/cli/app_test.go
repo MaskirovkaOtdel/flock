@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -79,7 +80,7 @@ func tarGzArchive(t *testing.T, prefix string, files map[string]string) []byte {
 // runner: the creation's endpoints, over services as the running ones. A site is saved to the
 // config in root, as the daemon's backend does. It returns how often a site was saved, and the file
 // the fake database client writes its arguments to (it fails when dbFail).
-func startFakeAppDaemon(t *testing.T, root string, services []api.Service, dbFail bool) (*atomic.Int32, string) {
+func startFakeAppDaemon(t *testing.T, root string, services []api.Service, dbFail bool, saveFail ...bool) (*atomic.Int32, string) {
 	t.Helper()
 	var saves atomic.Int32
 	jobs := apps.NewJobs()
@@ -99,6 +100,9 @@ func startFakeAppDaemon(t *testing.T, root string, services []api.Service, dbFai
 			DBService: body.DBService, PHP: body.PHP, Secured: body.Secured,
 			Services: func(context.Context) ([]apps.Database, error) { return api.AppsDatabases(services), nil },
 			SaveSite: func(site config.Site) error {
+				if len(saveFail) > 0 && saveFail[0] {
+					return fmt.Errorf("applying site settings failed: %w", errors.New("config.json is not writable"))
+				}
 				cfg, err := config.Load(root)
 				if err != nil {
 					return err
@@ -384,10 +388,9 @@ func TestAppCreatePreservesNameConflicts(t *testing.T) {
 
 func TestAppCreateReportsSaveFailureAndKeepsProject(t *testing.T) {
 	root, dir := appTestEnv(t)
-	if err := os.Mkdir(filepath.Join(root, "config.json.tmp"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	startFakeAppDaemon(t, root, nil, false)
+	// The save is failed by the fake daemon: it used to be a directory named config.json.tmp,
+	// but saves write to a temp file of their own now, so that no longer blocks one.
+	startFakeAppDaemon(t, root, nil, false, true)
 	out, err := runAppCommand("demo", "--template", "empty")
 	if err == nil || !strings.Contains(err.Error(), "applying site settings failed") || !strings.Contains(err.Error(), "project created at "+filepath.Join(dir, "demo")) {
 		t.Fatalf("expected save failure, got %v", err)

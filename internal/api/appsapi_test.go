@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -93,6 +94,14 @@ func TestAppJobEndpoints(t *testing.T) {
 			t.Fatalf("%s /v1/apps/nobody = %d, want 404: %s", method, rec.Code, rec.Body.String())
 		}
 	}
+}
+
+// saveFailBackend is a fakeBackend whose config save always fails, as it does when
+// config.json cannot be written.
+type saveFailBackend struct{ *fakeBackend }
+
+func (saveFailBackend) Mutate(func(*config.Config) error) error {
+	return errors.New("config.json is not writable")
 }
 
 func TestCreateAppEndpoint(t *testing.T) {
@@ -234,10 +243,9 @@ func TestCreateAppEndpoint(t *testing.T) {
 
 	t.Run("includes-created-path-on-save-failure", func(t *testing.T) {
 		root, parent := t.TempDir(), t.TempDir()
-		if err := os.Mkdir(filepath.Join(root, "config.json.tmp"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		handler := NewHandler(&fakeBackend{root: root}, "")
+		// The save is failed by the backend: it used to be a directory named config.json.tmp,
+		// but saves write to a temp file of their own now, so that no longer blocks one.
+		handler := NewHandler(saveFailBackend{&fakeBackend{root: root}}, "")
 		body, _ := json.Marshal(map[string]any{
 			"name":       "save-fail",
 			"parent_dir": parent,

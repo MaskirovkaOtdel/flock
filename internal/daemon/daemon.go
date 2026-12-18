@@ -555,22 +555,32 @@ func (d *daemon) Shutdown() { d.stop() }
 func (d *daemon) Root() string { return d.root }
 
 // Mutate implements api.Backend: it edits config.json and applies it.
-// Changes are serialised so two UI requests cannot overwrite each other's edits.
+// Changes are serialised so two UI requests cannot overwrite each other's edits. A CLI save
+// landing between the load and the save makes Save refuse (config.ErrChanged); the change is
+// then re-applied to the fresh config rather than discarding either edit.
 func (d *daemon) Mutate(change func(*config.Config) error) error {
 	d.mutateMu.Lock()
 	defer d.mutateMu.Unlock()
 
-	cfg, err := config.Load(d.root)
-	if err != nil {
-		return err
+	var err error
+	for range 3 {
+		var cfg *config.Config
+		cfg, err = config.Load(d.root)
+		if err != nil {
+			return err
+		}
+		if err = change(cfg); err != nil {
+			return err
+		}
+		if err = cfg.Save(d.root); errors.Is(err, config.ErrChanged) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		return d.reload()
 	}
-	if err := change(cfg); err != nil {
-		return err
-	}
-	if err := cfg.Save(d.root); err != nil {
-		return err
-	}
-	return d.reload()
+	return err
 }
 
 // channel is the channel config.json follows; stable when it names an unknown one.
