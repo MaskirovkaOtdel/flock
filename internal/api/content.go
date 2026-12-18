@@ -60,6 +60,7 @@ func registerMail(mux *http.ServeMux, b Backend) {
 			return
 		}
 		w.Header().Set("Content-Type", "message/rfc822")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		http.ServeFile(w, r, msg.Path)
 	})
 
@@ -79,6 +80,7 @@ func registerMail(mux *http.ServeMux, b Backend) {
 			return
 		}
 		w.Header().Set("Content-Type", att.ContentType)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": att.Filename}))
 		_, _ = w.Write(data)
 	})
@@ -114,6 +116,7 @@ func registerDumps(mux *http.ServeMux, b Backend) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		_, _ = w.Write([]byte(header))
 	})
 
