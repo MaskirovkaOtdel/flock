@@ -90,10 +90,13 @@ func SetHeader(root, header string) error {
 var (
 	appendMu sync.Mutex
 	sequence int
+	counts   = map[string]int{} // lines in each root's file, counted on first Append
 )
 
 // Append stores a dump that didn't come through the dump server (the agent's), giving it an ID
 // like the server's. It appends in one write, as the server does, so the two can share the file.
+// It trims the file when it grew well past MaxEntries, like capture.Append does for events,
+// so the cap holds even if List is never called.
 func Append(root string, e Entry) error {
 	if e.Time.IsZero() {
 		e.Time = time.Now()
@@ -112,13 +115,58 @@ func Append(root string, e Entry) error {
 	if err := os.MkdirAll(filepath.Dir(File(root)), 0o700); err != nil {
 		return err
 	}
+	if _, ok := counts[root]; !ok {
+		counts[root] = countLines(File(root))
+	}
 	f, err := os.OpenFile(File(root), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
+	if _, err := f.Write(append(line, '\n')); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	counts[root]++
+	if counts[root] > MaxEntries+MaxEntries/5 {
+		return trim(root)
+	}
+	return nil
+}
+
+// trim keeps the newest MaxEntries in the file. appendMu must be held.
+func trim(root string) error {
+	data, err := os.ReadFile(File(root))
+	if err != nil {
+		return err
+	}
+	lines := bytes.Split(bytes.TrimSpace(data), []byte("\n"))
+	if len(lines) > MaxEntries {
+		lines = lines[len(lines)-MaxEntries:]
+	}
+	counts[root] = len(lines)
+	return os.WriteFile(File(root), append(bytes.Join(lines, []byte("\n")), '\n'), 0o600)
+}
+
+// countLines counts the lines in path, without decoding them.
+func countLines(path string) int {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0
+	}
 	defer f.Close()
-	_, err = f.Write(append(line, '\n'))
-	return err
+
+	n := 0
+	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 1<<20), 64<<20)
+	for scanner.Scan() {
+		if len(scanner.Bytes()) > 0 {
+			n++
+		}
+	}
+	return n
 }
 
 // Env makes PHP send dumps to the server on port.
@@ -254,6 +302,9 @@ func Count(root string) int {
 
 // Clear deletes all stored dumps.
 func Clear(root string) error {
+	appendMu.Lock()
+	defer appendMu.Unlock()
+	delete(counts, root)
 	if err := os.Remove(File(root)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}

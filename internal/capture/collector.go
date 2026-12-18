@@ -13,8 +13,20 @@ import (
 	"flock/internal/dumps"
 )
 
-// maxLine is the longest line the collector reads: a dump of a large structure renders big.
-const maxLine = 64 << 20
+// maxLine is the longest line the collector reads: a dump of a large structure renders
+// big, but one line may not pin tens of megabytes per connection. A longer line is
+// dropped and reading continues with the next one.
+const maxLine = 8 << 20
+
+// readTimeout bounds how long a connection may take to deliver one line, and how long
+// it may sit idle between lines. A sender that stalls past it is dropped; the agent
+// reconnects on its next send. The mail catcher uses the same minute.
+var readTimeout = time.Minute
+
+// maxConns bounds the connections served at once, so a runaway sender cannot grow
+// goroutines and buffers without limit. Legitimate agents hold one connection per
+// PHP process, far below this.
+var maxConns = 128
 
 // Collector receives the agent's JSON lines on a loopback TCP port and stores them.
 type Collector struct {
@@ -61,6 +73,11 @@ func (c *Collector) serve() {
 			continue
 		}
 		c.mu.Lock()
+		if len(c.conns) >= maxConns {
+			c.mu.Unlock()
+			_ = conn.Close() // over the cap: refuse, the agent retries later
+			continue
+		}
 		c.conns[conn] = struct{}{}
 		c.mu.Unlock()
 		go c.read(conn)
@@ -83,15 +100,47 @@ func (c *Collector) read(conn net.Conn) {
 		_ = conn.Close()
 	}()
 
-	scanner := bufio.NewScanner(conn)
-	scanner.Buffer(make([]byte, 64<<10), maxLine)
-	for scanner.Scan() {
-		var l line
-		if err := json.Unmarshal(scanner.Bytes(), &l); err != nil {
-			continue
+	r := bufio.NewReaderSize(conn, 64<<10)
+	for {
+		raw, tooLong, err := readLine(conn, r)
+		if len(raw) > 0 && !tooLong {
+			var l line
+			if err := json.Unmarshal(raw, &l); err != nil {
+				continue
+			}
+			if err := c.store(l); err != nil {
+				log.Printf("capture: %v", err)
+			}
 		}
-		if err := c.store(l); err != nil {
-			log.Printf("capture: %v", err)
+		if err != nil {
+			return
+		}
+	}
+}
+
+// readLine reads one newline-terminated line, returning bufio.ErrBufferFull-sized
+// fragments until the line ends. A line longer than maxLine is reported as tooLong and
+// its remaining fragments are discarded, so the connection stays usable for the next
+// line. The whole line must arrive within readTimeout of its start; a trailing line
+// without a newline is returned with io.EOF.
+func readLine(conn net.Conn, r *bufio.Reader) (line []byte, tooLong bool, err error) {
+	_ = conn.SetReadDeadline(time.Now().Add(readTimeout))
+	for {
+		frag, ferr := r.ReadSlice('\n')
+		if !tooLong {
+			line = append(line, frag...)
+			tooLong = len(line) > maxLine
+			if tooLong {
+				line = nil // free the fragments; only the discard matters now
+			}
+		}
+		switch {
+		case ferr == nil:
+			return line, tooLong, nil
+		case errors.Is(ferr, bufio.ErrBufferFull):
+			continue
+		default: // io.EOF or a read error (a passed deadline included)
+			return line, tooLong, ferr
 		}
 	}
 }

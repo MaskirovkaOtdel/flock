@@ -60,6 +60,36 @@ func TestListTrimsAndOrdersNewestFirst(t *testing.T) {
 	}
 }
 
+// Append itself trims once the file grew well past MaxEntries, so the cap holds
+// even when nothing lists the dumps (List trims too, so read the file first).
+func TestAppendTrimsWhenPastMaxEntries(t *testing.T) {
+	root := t.TempDir()
+	total := MaxEntries + MaxEntries/5 + 1
+	for i := range total {
+		if err := Append(root, Entry{Text: fmt.Sprint(i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	data, err := os.ReadFile(File(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(data), "\n"); n != MaxEntries {
+		t.Fatalf("file holds %d lines, want %d", n, MaxEntries)
+	}
+	entries, err := List(root)
+	if err != nil || len(entries) != MaxEntries {
+		t.Fatalf("got %d entries, err %v", len(entries), err)
+	}
+	if entries[0].Text != fmt.Sprint(total-1) {
+		t.Errorf("newest = %q, want %q", entries[0].Text, fmt.Sprint(total-1))
+	}
+	if want := fmt.Sprint(total - MaxEntries); entries[len(entries)-1].Text != want {
+		t.Errorf("oldest kept = %q, want %q", entries[len(entries)-1].Text, want)
+	}
+}
+
 // TestServerReceivesDumps needs a native PHP binary given in FLOCK_TEST_PHP.
 func TestServerReceivesDumps(t *testing.T) {
 	// PATH's php may be a wrapper around a container that cannot see this machine's
