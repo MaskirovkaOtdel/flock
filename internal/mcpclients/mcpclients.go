@@ -402,11 +402,27 @@ func writeFile(path string, data []byte) error {
 	if info, err := os.Stat(path); err == nil {
 		mode = info.Mode().Perm()
 	}
-	tmp := path + ".flock-tmp"
-	if err := os.WriteFile(tmp, data, mode); err != nil {
+	// A unique temp name: two flock processes writing the same config at once (the CLI and
+	// the app registering together) must not share one temp file - the first rename takes
+	// it away under the second writer, and interleaved writes can tear the file.
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".flock-tmp-*")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(mode); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, path)
 }
 
 func fileExists(path string) bool {
