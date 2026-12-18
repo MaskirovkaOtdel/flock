@@ -12,6 +12,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"time"
 
 	"flock/internal/binaries"
@@ -456,6 +457,9 @@ func writeJSON(w http.ResponseWriter, code int, body any) {
 // Client talks to the daemon over its socket.
 type Client struct {
 	http *http.Client
+	// token authenticates against the daemon's loopback TCP listener. Only the
+	// fallback client sets it; the socket needs no token.
+	token string
 }
 
 // NewClient creates a client for the daemon listening on socket.
@@ -468,6 +472,36 @@ func NewClient(socket string) *Client {
 	}
 
 	return &Client{http: &http.Client{Transport: transport, Timeout: 5 * time.Second}}
+}
+
+// NewFallbackClient is NewClient with the daemon's loopback TCP listener as a second
+// route: when the socket cannot be dialled, connections go to the address api.json
+// publishes, authenticated with its token. A process inside a Windows MSIX package
+// cannot connect to the socket file under its redirected AppData (the connect fails
+// with WSAEINVAL) while the daemon is healthy and its TCP API answers, so without the
+// fallback such a process is told the daemon is not running. api.json is read once,
+// here; a missing or unreadable file leaves a plain socket client.
+func NewFallbackClient(socket, root string) *Client {
+	c := NewClient(socket)
+	info, err := ReadInfo(root)
+	if err != nil {
+		return c
+	}
+	u, err := url.Parse(info.URL)
+	if err != nil || u.Host == "" || info.Token == "" {
+		return c
+	}
+	c.token = info.Token
+	c.http.Transport = &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var d net.Dialer
+			if conn, err := d.DialContext(ctx, "unix", socket); err == nil {
+				return conn, nil
+			}
+			return d.DialContext(ctx, "tcp", u.Host)
+		},
+	}
+	return c
 }
 
 // Status fetches the daemon status.
@@ -510,7 +544,7 @@ func (c *Client) slow() *Client {
 
 // timeout is the client for requests that may take up to d (installs, switching servers).
 func (c *Client) timeout(d time.Duration) *Client {
-	return &Client{http: &http.Client{Transport: c.http.Transport, Timeout: d}}
+	return &Client{http: &http.Client{Transport: c.http.Transport, Timeout: d}, token: c.token}
 }
 
 func (c *Client) get(ctx context.Context, path string, out any) error {
@@ -537,6 +571,10 @@ func (c *Client) send(ctx context.Context, method, path string, body, out any) e
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if c.token != "" {
+		// Only the TCP listener checks it; the socket handler ignores the header.
+		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
 
 	client := c.http
