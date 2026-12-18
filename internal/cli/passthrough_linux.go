@@ -10,8 +10,10 @@ import (
 // scripts and cron jobs use. Flock's bin dir comes first in PATH, so its `flock` hands them over.
 var utilLinuxFlock = []string{"/usr/bin/flock", "/bin/flock"}
 
-// ownArgs are first arguments that are Flock's besides its commands: help and shell completion.
-var ownArgs = []string{"-h", "--help", "help", "completion", "__complete", "__completeNoDesc"}
+// ownArgs are first arguments that are Flock's besides its commands: help, version and shell
+// completion. --version/-v stay with Flock even though util-linux's flock has a --version too:
+// the conventional version flag must report Flock's version, not the file-locking tool's.
+var ownArgs = []string{"-h", "--help", "help", "--version", "-v", "completion", "__complete", "__completeNoDesc"}
 
 // PassThrough returns util-linux's flock when args (os.Args) are a call to it rather than to
 // Flock: the program was called as `flock` and the first argument isn't one of Flock's commands,

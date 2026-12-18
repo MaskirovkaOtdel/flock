@@ -14,10 +14,19 @@ var Version = "dev"
 func NewRootCommand() *cobra.Command {
 	root := &cobra.Command{
 		Use:           "flock",
+		Version:       Version,
 		Short:         "Flock â€” a native local Laravel development environment",
 		SilenceUsage:  true,
 		SilenceErrors: false,
 	}
+
+	// Cobra adds a --version flag for Version on its own; defining it here gives it the -v
+	// shorthand as well. No other root flag uses -v today; if one ever needs it, -v here has
+	// to give way and --version keeps working on its own.
+	root.Flags().BoolP("version", "v", false, "Print the Flock version")
+	// Match the `flock version` subcommand's output ("flock <version>") instead of cobra's
+	// default "flock version <version>".
+	root.SetVersionTemplate("{{printf \"flock %s\\n\" .Version}}")
 
 	// cmd.Print* defaults to stderr in cobra; regular output belongs on stdout.
 	root.SetOut(os.Stdout)
