@@ -20,6 +20,7 @@ import (
 	"flock/internal/api"
 	"flock/internal/config"
 	"flock/internal/sitetype"
+	"flock/internal/supervisor"
 )
 
 // fakeNpm puts an npm into Flock's bin folder (first on the dev server's PATH) that logs its
@@ -519,5 +520,64 @@ func TestPreferredNodePortsAreStableAndInRange(t *testing.T) {
 		if p != preferredDevPort(name) || p < firstDevPort || p >= firstDevPort+devPorts {
 			t.Fatalf("%s: %d", name, p)
 		}
+	}
+}
+
+// allDevPortsTaken is a taken set covering the whole dev range, so no port can be given out
+// without binding a thousand sockets.
+func allDevPortsTaken() map[int]bool {
+	taken := make(map[int]bool, devPorts)
+	for port := firstDevPort; port < firstDevPort+devPorts; port++ {
+		taken[port] = true
+	}
+	return taken
+}
+
+func TestDevPortReportsAnExhaustedRange(t *testing.T) {
+	d := &daemon{}
+	port, err := d.devPort("app", allDevPortsTaken())
+	if err == nil || !strings.Contains(err.Error(), "no free port") {
+		t.Fatalf("port %d, err %v", port, err)
+	}
+	if port != 0 {
+		t.Fatalf("a taken port was handed back: %d", port)
+	}
+}
+
+func TestDevPortGivesAFreePort(t *testing.T) {
+	d := &daemon{}
+	port, err := d.devPort("app", map[int]bool{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if port < firstDevPort || port >= firstDevPort+devPorts {
+		t.Fatalf("port %d outside the dev range", port)
+	}
+}
+
+func TestDevSiteWithoutAFreePortSaysSo(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "package.json"), `{"scripts": {"dev": "vite"}}`)
+	d := &daemon{root: t.TempDir(), restarts: map[string]int{}}
+	cfg := config.Default()
+	site := config.Site{Name: "app", Path: dir, Type: config.TypeNode}
+	dev, ok := sitetype.Dev(site.Kind())
+	if !ok {
+		t.Fatal("a Node.js site has no dev server type")
+	}
+	devs := &devReload{specs: map[string]supervisor.Spec{}, ports: map[string]int{}, types: map[string]sitetype.DevServer{}, taken: allDevPortsTaken(), keep: map[string]bool{}}
+	status := api.SiteStatus{Name: site.Name}
+	ws, _ := d.devSite(cfg, site, dev, "22", "http://app.test", devs, &status)
+	if _, registered := devs.specs[site.Name]; registered {
+		t.Fatal("a dev server spec was registered without a port")
+	}
+	if status.DevServer == nil || !strings.Contains(status.DevServer.Problem, "no free port") {
+		t.Fatalf("problem: %+v", status.DevServer)
+	}
+	if status.DevServer.Port != 0 {
+		t.Fatalf("a taken port was reported: %+v", status.DevServer)
+	}
+	if ws.Proxy != "localhost:0" {
+		t.Fatalf("proxy: %q", ws.Proxy)
 	}
 }

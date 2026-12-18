@@ -92,23 +92,26 @@ func preferredDevPort(site string) int {
 
 // devPort gives a site its port: the one it has while its server runs or the port is free, else
 // the first free one from the port its name hashes to. taken are the ports of Flock's services and
-// of the sites handled before it in this reload. reloadMu is held.
-func (d *daemon) devPort(site string, taken map[int]bool) int {
+// of the sites handled before it in this reload. It returns an error when every port in the range
+// is taken, rather than handing back a port something else owns: a dev server started on such a
+// port only crash-loops under the supervisor with a bind error pointing at the wrong cause.
+// reloadMu is held.
+func (d *daemon) devPort(site string, taken map[int]bool) (int, error) {
 	r := &d.dev
 	r.mu.Lock()
 	current := r.ports[site]
 	r.mu.Unlock()
 	if current != 0 && !taken[current] && (d.procUp(r.process(site)) || ports.Free("127.0.0.1", current)) {
-		return current
+		return current, nil
 	}
 	start := preferredDevPort(site)
 	for i := range devPorts {
 		port := firstDevPort + (start-firstDevPort+i)%devPorts
 		if !taken[port] && ports.Free("127.0.0.1", port) {
-			return port
+			return port, nil
 		}
 	}
-	return start
+	return 0, fmt.Errorf("no free port for %s: all %d ports in the dev range %d-%d are taken", site, devPorts, firstDevPort, firstDevPort+devPorts-1)
 }
 
 // devSpec is a site's dev server, as its type says to run it (dev), and the command it is shown
@@ -159,14 +162,28 @@ type devReload struct {
 // server proxies it and as a share serves it. origin is the URL the site is served at; node the
 // Node.js version it uses. reloadMu is held.
 func (d *daemon) devSite(cfg *config.Config, site config.Site, dev sitetype.DevServer, node, origin string, devs *devReload, status *api.SiteStatus) (web.Site, shareable) {
-	port := d.devPort(site.Name, devs.taken)
+	// A PHP site's settings don't apply.
+	status.Server, status.Worker, status.OctaneAvailable, status.ReverbAvailable, status.PHP = "", "", false, false, ""
+	_, builds := dev.(sitetype.Builder)
+	port, err := d.devPort(site.Name, devs.taken)
+	if err != nil {
+		// No port in the dev range is free: say so as the site's problem (the way devSiteProblem
+		// reports what keeps a server from starting) and register no spec, so no server is
+		// started on a port something else owns. The web site proxies to port 0, which nothing
+		// can own, so a request fails instead of reaching another process's server.
+		status.DevServer = &api.SiteDevServer{State: api.DevSleeping, Problem: err.Error(), Builds: builds}
+		status.URL = origin
+		ws := web.Site{Name: site.Name, Proxy: "localhost:0", Dev: site.Name}
+		sh := shareable{node: ws.Proxy, origin: origin}
+		if public := dev.Share().Public; public != "" {
+			sh.public = filepath.Join(site.Path, public)
+		}
+		return ws, sh
+	}
 	devs.taken[port] = true
 	spec, command := d.devSpec(cfg, site, dev, port, node, origin)
 	run := sitetype.Run{Name: site.Name, Dir: site.Path, Port: port, Origin: origin}
 	devs.specs[site.Name], devs.ports[site.Name], devs.types[site.Name] = spec, port, dev
-	// A PHP site's settings don't apply.
-	status.Server, status.Worker, status.OctaneAvailable, status.ReverbAvailable, status.PHP = "", "", false, false, ""
-	_, builds := dev.(sitetype.Builder)
 	status.DevServer = &api.SiteDevServer{State: api.DevSleeping, Port: port, Command: command, Log: spec.Name, Problem: d.devSiteProblem(dev, run, spec.Env), Builds: builds}
 	status.URL = origin
 	if d.dev.isAwake(site.Name) && !runningAsRoot() {
