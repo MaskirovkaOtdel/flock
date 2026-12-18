@@ -14,11 +14,21 @@ import (
 // validDatabase keeps database names to what needs no quoting rules beyond backticks.
 var validDatabase = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
+// CheckDatabaseName reports whether name may be used as a database name. Names are interpolated
+// into SQL, so every path that creates or drops a database must check first; the valid set needs
+// no quoting rules beyond backticks.
+func CheckDatabaseName(name string) error {
+	if !validDatabase.MatchString(name) {
+		return fmt.Errorf("%w: database names may only use letters, digits, - and _", ErrInvalid)
+	}
+	return nil
+}
+
 // CreateDatabase creates database name in the installed version of MySQL or MariaDB (id) on port,
 // as root with no password; an existing database is not an error.
 func CreateDatabase(ctx context.Context, root, id, version string, port int, name string) error {
-	if !validDatabase.MatchString(name) {
-		return fmt.Errorf("%w: database names may only use letters, digits, - and _", ErrInvalid)
+	if err := CheckDatabaseName(name); err != nil {
+		return err
 	}
 	return ExecSQL(ctx, root, id, version, port, "CREATE DATABASE IF NOT EXISTS `"+name+"`")
 }

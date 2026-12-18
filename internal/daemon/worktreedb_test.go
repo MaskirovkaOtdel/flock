@@ -13,10 +13,38 @@ import (
 	"testing"
 	"time"
 
+	"flock/internal/catalog"
 	"flock/internal/postgres"
 	"flock/internal/supervisor"
 	"flock/internal/worktree"
 )
+
+// TestMySQLWorktreeDatabaseNamesAreValidated proves Create and Drop reject a
+// name outside the validated set before any SQL is built or a client runs: the
+// server is not installed under root, so a name that passed the check would
+// fail with the tool lookup error, never with catalog.ErrInvalid. A valid name
+// must get past the check and fail only on the missing server.
+func TestMySQLWorktreeDatabaseNamesAreValidated(t *testing.T) {
+	s := mysqlServer{root: t.TempDir(), id: "mysql", version: "9.0", port: 1}
+	ctx := context.Background()
+	invalid := []string{"a`; DROP DATABASE mysql; --", "has space", "dot.name", ""}
+	for _, name := range invalid {
+		if err := s.Create(ctx, name); !errors.Is(err, catalog.ErrInvalid) {
+			t.Errorf("Create(%q): %v, want catalog.ErrInvalid", name, err)
+		}
+		if err := s.Drop(ctx, name); !errors.Is(err, catalog.ErrInvalid) {
+			t.Errorf("Drop(%q): %v, want catalog.ErrInvalid", name, err)
+		}
+	}
+	for _, name := range []string{"acme", "acme_feature-x"} {
+		if err := s.Create(ctx, name); err == nil || errors.Is(err, catalog.ErrInvalid) {
+			t.Errorf("Create(%q): %v, want the missing-server error", name, err)
+		}
+		if err := s.Drop(ctx, name); err == nil || errors.Is(err, catalog.ErrInvalid) {
+			t.Errorf("Drop(%q): %v, want the missing-server error", name, err)
+		}
+	}
+}
 
 // TestPostgresWorktreeDatabases runs against installed binaries:
 // FLOCK_PG_BIN=~/Library/Application\ Support/Flock/services/postgres/18.6-build1/bin go test ./internal/daemon -run PostgresWorktree -v

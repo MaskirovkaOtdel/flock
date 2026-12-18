@@ -118,6 +118,9 @@ type mysqlServer struct {
 func (s mysqlServer) Service() string { return s.id }
 
 func (s mysqlServer) Create(ctx context.Context, name string) error {
+	if err := catalog.CheckDatabaseName(name); err != nil {
+		return err
+	}
 	err := catalog.ExecSQL(ctx, s.root, s.id, s.version, s.port, "CREATE DATABASE `"+name+"`")
 	if err != nil && strings.Contains(err.Error(), "database exists") { // ERROR 1007
 		return worktree.ErrExists
@@ -148,6 +151,9 @@ func (s mysqlServer) Copy(ctx context.Context, from, to string, log io.Writer) e
 }
 
 func (s mysqlServer) Drop(ctx context.Context, name string) error {
+	if err := catalog.CheckDatabaseName(name); err != nil {
+		return err
+	}
 	return catalog.ExecSQL(ctx, s.root, s.id, s.version, s.port, "DROP DATABASE IF EXISTS `"+name+"`")
 }
 
