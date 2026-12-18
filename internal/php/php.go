@@ -194,20 +194,58 @@ func place(root, minor, dir string, info Info, release func(minor string)) error
 	if release != nil {
 		release(minor)
 	}
+
+	// Swap the parts in with rollback, the way frankenphp's activate swaps a whole
+	// build: a part already in place is renamed aside (into staging, on the same
+	// filesystem) instead of deleted, the new part is renamed in, and a failure
+	// partway puts the old parts back, so a failed place leaves the previous
+	// working install untouched rather than half-replaced.
+	type part struct {
+		from, to, aside string
+		placed          bool
+	}
+	var swapped []*part
+	rollback := func() {
+		for i := len(swapped) - 1; i >= 0; i-- {
+			p := swapped[i]
+			if p.placed {
+				_ = os.RemoveAll(p.to)
+			}
+			if p.aside != "" {
+				_ = os.Rename(p.aside, p.to)
+			}
+		}
+	}
 	for name, from := range parts {
-		to := filepath.Join(target, name)
-		if err := os.RemoveAll(to); err != nil {
-			return err
+		p := &part{from: from, to: filepath.Join(target, name)}
+		if _, err := os.Stat(p.to); err == nil {
+			p.aside = filepath.Join(staging, ".old-"+name)
+			if err := os.Rename(p.to, p.aside); err != nil {
+				rollback()
+				return err
+			}
+			swapped = append(swapped, p)
 		}
 		if !fileExists(from) {
 			continue
 		}
-		if err := os.Rename(from, to); err != nil {
+		if err := os.Rename(from, p.to); err != nil {
+			rollback()
 			return err
 		}
+		p.placed = true
+		if p.aside == "" {
+			swapped = append(swapped, p)
+		}
 	}
+	infoPath := infoFile(root, minor)
+	oldInfo, _ := os.ReadFile(infoPath) // nil on a fresh install
 	data, _ := json.MarshalIndent(info, "", "  ")
-	if err := os.WriteFile(infoFile(root, minor), append(data, '\n'), 0o644); err != nil {
+	if err := os.WriteFile(infoPath, append(data, '\n'), 0o644); err != nil {
+		rollback()
+		if oldInfo != nil {
+			_ = os.WriteFile(infoPath, oldInfo, 0o644)
+		}
 		return err
 	}
 	return EnsureIni(root, minor)

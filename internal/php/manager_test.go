@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -326,4 +327,133 @@ func TestLatestStableSkipsPreReleasesAndWithdrawnBuilds(t *testing.T) {
 	if got := latestStable(nil, "macos-arm64"); got != "" {
 		t.Errorf("no manifest: got %q", got)
 	}
+}
+
+// writePackage lays out an unpacked PHP package in dir, as place consumes it.
+func writePackage(t *testing.T, dir, version string, exts ...string) {
+	t.Helper()
+	files := map[string]string{"LICENSES/php.txt": "license"}
+	if runtime.GOOS == "windows" {
+		files["php.exe"] = version
+		files["php-cgi.exe"] = "cgi"
+		for _, e := range exts {
+			files["ext/php_"+e+".dll"] = "dll"
+		}
+	} else {
+		files["bin/php"] = version
+		files["bin/php-fpm"] = "fpm"
+		for _, e := range exts {
+			files["ext/"+e+".so"] = "so"
+		}
+	}
+	for name, body := range files {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func extPath(root, minor, name string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(Dir(root, minor), "ext", "php_"+name+".dll")
+	}
+	return filepath.Join(Dir(root, minor), "ext", name+".so")
+}
+
+func assertNoPlaceLeftovers(t *testing.T, root, minor string) {
+	t.Helper()
+	for _, dir := range []string{filepath.Join(root, "php"), Dir(root, minor)} {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), ".place-") || strings.HasPrefix(e.Name(), ".old-") {
+				t.Errorf("leftover %s in %s", e.Name(), dir)
+			}
+		}
+	}
+}
+
+func TestPlaceUpdateReplacesPartsAndKeepsUserFiles(t *testing.T) {
+	fakeProbe(t)
+	root := t.TempDir()
+
+	pkg := filepath.Join(t.TempDir(), "pkg")
+	writePackage(t, pkg, "8.4.25", "imagick")
+	if err := place(root, "8.4", pkg, Info{Version: "8.4.25"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	// php.ini is the user's: an update keeps it.
+	if err := os.WriteFile(IniPath(root, "8.4"), []byte("memory_limit = 1G\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	pkg = filepath.Join(t.TempDir(), "pkg")
+	writePackage(t, pkg, "8.4.26", "mongodb")
+	if err := place(root, "8.4", pkg, Info{Version: "8.4.26"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(Dir(root, "8.4"), "bin", exe("php"))); string(data) != "8.4.26" {
+		t.Errorf("binary after the update: %q", data)
+	}
+	if _, err := os.Stat(extPath(root, "8.4", "mongodb")); err != nil {
+		t.Errorf("the new extension is missing: %v", err)
+	}
+	if _, err := os.Stat(extPath(root, "8.4", "imagick")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the old extension survived the update: %v", err)
+	}
+	if data, _ := os.ReadFile(IniPath(root, "8.4")); string(data) != "memory_limit = 1G\n" {
+		t.Errorf("php.ini was replaced: %q", data)
+	}
+	if info, ok := InstalledInfo(root, "8.4"); !ok || info.Version != "8.4.26" {
+		t.Errorf("installed info: %+v %v", info, ok)
+	}
+	assertNoPlaceLeftovers(t, root, "8.4")
+}
+
+func TestPlaceFailureKeepsThePreviousInstall(t *testing.T) {
+	fakeProbe(t)
+	root := t.TempDir()
+
+	pkg := filepath.Join(t.TempDir(), "pkg")
+	writePackage(t, pkg, "8.4.25", "imagick")
+	if err := place(root, "8.4", pkg, Info{Version: "8.4.25"}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Break the flock.json write that follows the swap: a directory cannot be
+	// written over, so place fails after the parts were swapped in.
+	infoPath := infoFile(root, "8.4")
+	if err := os.Remove(infoPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(infoPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	pkg = filepath.Join(t.TempDir(), "pkg")
+	writePackage(t, pkg, "8.4.26", "mongodb")
+	if err := place(root, "8.4", pkg, Info{Version: "8.4.26"}, nil); err == nil {
+		t.Fatal("place succeeded despite the unwritable flock.json")
+	}
+
+	// The previous install is untouched: old binary, old extension, old licenses.
+	if data, _ := os.ReadFile(filepath.Join(Dir(root, "8.4"), "bin", exe("php"))); string(data) != "8.4.25" {
+		t.Errorf("binary after the failed place: %q", data)
+	}
+	if _, err := os.Stat(extPath(root, "8.4", "imagick")); err != nil {
+		t.Errorf("the old extension was lost in the failed place: %v", err)
+	}
+	if _, err := os.Stat(extPath(root, "8.4", "mongodb")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the new extension was left behind by the failed place: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(Dir(root, "8.4"), "LICENSES", "php.txt")); err != nil {
+		t.Errorf("the licenses were lost in the failed place: %v", err)
+	}
+	assertNoPlaceLeftovers(t, root, "8.4")
 }
