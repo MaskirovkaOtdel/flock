@@ -126,6 +126,12 @@ func message(kind byte, body []byte) []byte {
 	return append(msg, body...)
 }
 
+// maxMessageSize bounds the length field of a backend message. The messages this
+// client consumes (authentication, parameter status, rows of database names,
+// errors) are kilobytes at most; the bound only rejects lengths no real server
+// sends, before the allocation below trusts them.
+const maxMessageSize = 16 << 20 // 16 MiB
+
 // readUntilReady consumes messages until ReadyForQuery, returning the first column of the rows
 // and the first ErrorResponse seen.
 func readUntilReady(r *bufio.Reader) ([]string, error) {
@@ -141,6 +147,9 @@ func readUntilReady(r *bufio.Reader) ([]string, error) {
 		var size uint32
 		if err := binary.Read(r, binary.BigEndian, &size); err != nil {
 			return nil, err
+		}
+		if size < 4 || size > maxMessageSize {
+			return nil, fmt.Errorf("postgres: invalid message size %d", size)
 		}
 		body := make([]byte, size-4)
 		if _, err := io.ReadFull(r, body); err != nil {
