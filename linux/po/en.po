@@ -701,6 +701,13 @@ msgstr "Delete All"
 msgid "mail.delete_all_question"
 msgstr "Delete all caught mail?"
 
+#. {inbox}: the inbox name
+msgid "mail.delete_inbox"
+msgstr "Delete {inbox}…"
+
+msgid "mail.delete_question"
+msgstr "Delete caught mail?"
+
 msgid "mail.detail.cc"
 msgstr "Cc"
 
@@ -1372,6 +1379,9 @@ msgstr "Add a proxy"
 
 msgid "sites.add_site"
 msgstr "Add Site…"
+
+msgid "sites.add_site_domain"
+msgstr "Domain"
 
 #. {domain}: the domain the folder gets by default, {example}: an example of another domain
 msgid "sites.add_site_help"

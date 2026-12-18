@@ -376,6 +376,8 @@
   "mail.could_not_load_the_raw_message": "Zdrojový text zprávy se nepodařilo načíst",
   "mail.delete_all": "Smazat vše",
   "mail.delete_all_question": "Smazat veškerou zachycenou poštu?",
+  "mail.delete_inbox": "Smazat {inbox}…",
+  "mail.delete_question": "Smazat zachycenou poštu?",
   "mail.detail.cc": "Kopie",
   "mail.detail.date": "Datum",
   "mail.detail.from": "Od",

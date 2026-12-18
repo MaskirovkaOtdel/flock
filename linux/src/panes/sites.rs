@@ -916,27 +916,58 @@ impl Inner {
         group
     }
 
-    /// Asks for the domain to serve a chosen folder as; left empty, it is served as <folder>.test, as
-    /// `flock link` does.
+    /// Asks how to serve a chosen folder: its domain (left empty, it is served as <folder>.test,
+    /// as `flock link` does), the site's name, its PHP version and HTTPS - the fields the other
+    /// apps' link sends and this form used to have no way to set.
     fn add_site(self: &Rc<Self>, path: String) {
         let tld = self.status.borrow().as_ref().map(|s| s.dns.tld.clone()).filter(|t| !t.is_empty());
         let tld = tld.as_deref().unwrap_or("test");
         let folder = file_name(&path);
         let name = site_name(&folder);
         let default = format!("{name}.{tld}");
-        let entry = gtk::Entry::builder().placeholder_text(default.as_str()).activates_default(true).build();
         let help = tr!("sites.add_site_help", domain = default, example = format!("{name}.my-project.{tld}"));
+
+        let domain = adw::EntryRow::builder().title(tr!("sites.add_site_domain")).activates_default(true).build();
+        let name_row = adw::EntryRow::builder().title(tr!("sites.new_app_name")).activates_default(true).build();
+        name_row.set_text(&name);
+        let config = self.config.borrow().clone().unwrap_or_default();
+        let versions: Vec<String> = config.php.iter().flatten().map(|p| p.version.clone()).collect();
+        let follow = if config.default_php.is_empty() {
+            tr!("sites.default").to_owned()
+        } else {
+            tr!("sites.default_tool_version", tool = "PHP", version = config.default_php)
+        };
+        let mut labels = vec![follow];
+        labels.extend(versions.iter().map(|v| format!("PHP {v}")));
+        let php = adw::ComboRow::builder()
+            .title("PHP")
+            .model(&gtk::StringList::new(&labels.iter().map(String::as_str).collect::<Vec<_>>()))
+            .selected(0)
+            .build();
+        let secured = adw::SwitchRow::builder().title(tr!("sites.new_app_https")).build();
+        let list = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
+        list.append(&domain);
+        list.append(&name_row);
+        list.append(&php);
+        list.append(&secured);
+
         let dialog = adw::AlertDialog::new(Some(&tr!("sites.add_site_title", folder = folder)), Some(&help));
-        dialog.set_extra_child(Some(&entry));
+        dialog.set_extra_child(Some(&list));
         dialog.add_responses(&[("cancel", tr!("common.cancel")), ("add", tr!("common.add"))]);
         dialog.set_response_appearance("add", adw::ResponseAppearance::Suggested);
         dialog.set_default_response(Some("add"));
         let this = self.clone();
         dialog.choose(Some(&self.stack), gio::Cancellable::NONE, move |response| {
-            let domain = entry.text().trim().to_owned();
             if response == "add" {
+                let domain = domain.text().trim().to_owned();
+                let name = name_row.text().trim().to_owned();
+                let selected = php.selected() as usize;
+                let php = if selected == 0 { None } else { versions.get(selected - 1).cloned() };
+                let secured = secured.is_active();
+                let name = (!name.is_empty()).then_some(name);
+                let domain = (!domain.is_empty()).then_some(domain);
                 let path = path.clone();
-                this.perform(move |c| c.link_site(&path, &domain));
+                this.perform(move |c| c.link_site(&path, name.as_deref(), domain.as_deref(), php.as_deref(), secured));
             }
         });
     }

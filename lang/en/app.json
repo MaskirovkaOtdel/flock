@@ -399,6 +399,8 @@
   "mail.could_not_load_the_raw_message": "Could not load the raw message",
   "mail.delete_all": "Delete All",
   "mail.delete_all_question": "Delete all caught mail?",
+  "mail.delete_inbox": {"text": "Delete {inbox}…", "note": "{inbox}: the inbox name"},
+  "mail.delete_question": "Delete caught mail?",
   "mail.detail.cc": "Cc",
   "mail.detail.date": "Date",
   "mail.detail.from": "From",

@@ -313,8 +313,24 @@ impl MailWindow {
     }
 
     fn confirm_clear(self: &Rc<Self>) {
-        let dialog = adw::AlertDialog::new(Some(tr!("mail.delete_all_question")), None);
-        dialog.add_responses(&[("cancel", tr!("common.cancel")), ("delete", tr!("mail.delete_all"))]);
+        // The inboxes the caught mail arrived in, in the order they first appear; with more than
+        // one, each can be cleared on its own, as the daemon's ?inbox= allows.
+        let mut inboxes: Vec<String> = Vec::new();
+        for message in self.messages.borrow().iter() {
+            if !inboxes.contains(&message.inbox) {
+                inboxes.push(message.inbox.clone());
+            }
+        }
+        let several = inboxes.len() > 1;
+        let question = if several { tr!("mail.delete_question") } else { tr!("mail.delete_all_question") };
+        let dialog = adw::AlertDialog::new(Some(question), None);
+        dialog.add_response("cancel", tr!("common.cancel"));
+        if several {
+            for inbox in &inboxes {
+                dialog.add_response(&format!("inbox:{inbox}"), &tr!("mail.delete_inbox", inbox = inbox));
+            }
+        }
+        dialog.add_response("delete", tr!("mail.delete_all"));
         dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
         let this = self.clone();
         dialog.choose(Some(&self.window), gio::Cancellable::NONE, move |response| {
@@ -323,6 +339,18 @@ impl MailWindow {
                 let this = this.clone();
                 glib::spawn_future_local(async move {
                     let result = gio::spawn_blocking(|| Client.clear_mail()).await.expect("mail request");
+                    this.error(result.err().map(|e| e.to_string()));
+                    this.load();
+                });
+            } else if let Some(inbox) = response.strip_prefix("inbox:") {
+                let inbox = inbox.to_owned();
+                let selected = this.selected.borrow().clone();
+                if this.messages.borrow().iter().any(|m| Some(&m.id) == selected.as_ref() && m.inbox == inbox) {
+                    this.selected.replace(None);
+                }
+                let this = this.clone();
+                glib::spawn_future_local(async move {
+                    let result = gio::spawn_blocking(move || Client.clear_mail_inbox(&inbox)).await.expect("mail request");
                     this.error(result.err().map(|e| e.to_string()));
                     this.load();
                 });

@@ -673,6 +673,12 @@ msgstr "Smazat vše"
 msgid "mail.delete_all_question"
 msgstr "Smazat veškerou zachycenou poštu?"
 
+msgid "mail.delete_inbox"
+msgstr "Smazat {inbox}…"
+
+msgid "mail.delete_question"
+msgstr "Smazat zachycenou poštu?"
+
 msgid "mail.detail.cc"
 msgstr "Kopie"
 
@@ -1320,6 +1326,9 @@ msgstr "Přidat proxy"
 
 msgid "sites.add_site"
 msgstr "Přidat web…"
+
+msgid "sites.add_site_domain"
+msgstr "Doména"
 
 msgid "sites.add_site_help"
 msgstr "Flock ho bude obsluhovat jako {domain}, nebo jako doménu podle vašeho výběru, například {example}."

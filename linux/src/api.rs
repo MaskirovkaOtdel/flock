@@ -248,11 +248,23 @@ impl Client {
         self.request("DELETE", &path, None::<&()>, CHANGE_TIMEOUT)
     }
 
-    /// Serves a folder as a site (`flock link`); the daemon names it after the folder.
-    /// Links a folder as a site, served as `domain` ("filament.ui-playground") when it's not empty,
-    /// otherwise as <folder>.test.
-    pub fn link_site(&self, path: &str, domain: &str) -> Result<Status, Error> {
-        self.request("POST", "/v1/sites", Some(&serde_json::json!({ "path": path, "domain": domain, "secured": false })), DEFAULT_TIMEOUT)
+    /// Links a folder as a site (`flock link`); the daemon names it after the folder unless a
+    /// name is given. A domain ("filament.ui-playground") serves it as that domain instead and
+    /// names the site after it; php pins its PHP version, secured serves it over HTTPS.
+    pub fn link_site(
+        &self,
+        path: &str,
+        name: Option<&str>,
+        domain: Option<&str>,
+        php: Option<&str>,
+        secured: bool,
+    ) -> Result<Status, Error> {
+        self.request(
+            "POST",
+            "/v1/sites",
+            Some(&serde_json::json!({ "path": path, "name": name, "domain": domain, "php": php, "secured": secured })),
+            DEFAULT_TIMEOUT,
+        )
     }
 
     /// The templates New App offers.
@@ -426,6 +438,11 @@ impl Client {
     /// Deletes every caught message.
     pub fn clear_mail(&self) -> Result<(), Error> {
         self.send("DELETE", "/v1/mail", None::<&()>, DEFAULT_TIMEOUT).map(|_| ())
+    }
+
+    /// Deletes one inbox's caught messages.
+    pub fn clear_mail_inbox(&self, inbox: &str) -> Result<(), Error> {
+        self.send("DELETE", &format!("/v1/mail?inbox={}", escape(inbox)), None::<&()>, DEFAULT_TIMEOUT).map(|_| ())
     }
 
     pub fn dumps(&self) -> Result<Vec<crate::timeline::Dump>, Error> {

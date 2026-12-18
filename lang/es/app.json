@@ -376,6 +376,8 @@
   "mail.could_not_load_the_raw_message": "No se pudo cargar el mensaje sin formato",
   "mail.delete_all": "Eliminar todo",
   "mail.delete_all_question": "¿Eliminar todo el correo capturado?",
+  "mail.delete_inbox": "Eliminar {inbox}…",
+  "mail.delete_question": "¿Eliminar el correo capturado?",
   "mail.detail.cc": "CC",
   "mail.detail.date": "Fecha",
   "mail.detail.from": "De",
