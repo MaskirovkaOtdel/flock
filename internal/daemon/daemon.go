@@ -286,6 +286,34 @@ func busy(port int, err error) string {
 }
 
 // Run starts all services and blocks until ctx is cancelled.
+// Timeouts for the daemon API servers (the unix socket and the loopback TCP
+// listener). ReadHeaderTimeout and ReadTimeout bound a client that sends its
+// headers or its (at most 64 KiB) body too slowly: without a ReadTimeout a
+// slow-trickle body pins the connection and its goroutine indefinitely.
+// WriteTimeout is not the matching 60 s: several API operations legitimately
+// run for minutes before they answer (version installs and updates allow
+// their handlers and clients up to 10 minutes), so the write deadline has to
+// clear the longest of them, with headroom. IdleTimeout bounds how long a
+// keep-alive connection may sit idle between requests.
+const (
+	apiReadHeaderTimeout = 5 * time.Second
+	apiReadTimeout       = 30 * time.Second
+	apiWriteTimeout      = 15 * time.Minute
+	apiIdleTimeout       = 60 * time.Second
+)
+
+// newAPIServer builds one daemon API server with the timeouts above, so the
+// unix and TCP servers cannot drift apart.
+func newAPIServer(handler http.Handler) *http.Server {
+	return &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: apiReadHeaderTimeout,
+		ReadTimeout:       apiReadTimeout,
+		WriteTimeout:      apiWriteTimeout,
+		IdleTimeout:       apiIdleTimeout,
+	}
+}
+
 func Run(ctx context.Context, cfg Config) error {
 	if err := os.MkdirAll(cfg.Root, 0o700); err != nil {
 		return fmt.Errorf("create %s: %w", cfg.Root, err)
@@ -353,10 +381,7 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	defer os.Remove(socket)
 
-	apiServer := &http.Server{
-		Handler:           api.NewHandler(d, ""),
-		ReadHeaderTimeout: 5 * time.Second,
-	}
+	apiServer := newAPIServer(api.NewHandler(d, ""))
 
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- apiServer.Serve(ln) }()
@@ -366,7 +391,7 @@ func Run(ctx context.Context, cfg Config) error {
 	if tcp, err := d.listenTCP(); err != nil {
 		d.setWarnings(append(d.currentWarnings(), "api: "+err.Error()))
 	} else {
-		tcpServer := &http.Server{Handler: api.NewHandler(d, tcp.token), ReadHeaderTimeout: 5 * time.Second}
+		tcpServer := newAPIServer(api.NewHandler(d, tcp.token))
 		go func() { _ = tcpServer.Serve(tcp.ln) }()
 		// Answers first: a shutdown asked for over this listener still gets its reply.
 		defer func() {
