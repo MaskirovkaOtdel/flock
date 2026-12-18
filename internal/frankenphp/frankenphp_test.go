@@ -76,6 +76,23 @@ func packageZip(t *testing.T, phpVersion string) []byte {
 	return buf.Bytes()
 }
 
+func TestInstallFromCorruptArchive(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "frankenphp.zip")
+	if err := os.WriteFile(src, []byte("not a zip"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := InstallFrom(t.TempDir(), src, 0, nil); err == nil || !strings.Contains(err.Error(), "unpack") {
+		t.Fatalf("corrupt archive: got %v, want the extract error", err)
+	}
+}
+
+func TestInstallFromMissingSource(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "nope")
+	if _, _, err := InstallFrom(t.TempDir(), missing, 0, nil); err == nil || !os.IsNotExist(err) {
+		t.Fatalf("missing source: got %v, want the stat error", err)
+	}
+}
+
 func TestCaddyfileClassicAndOctane(t *testing.T) {
 	root := t.TempDir()
 	classic := Caddyfile(root, Site{Name: "app", Root: "/srv/app/public", Port: 21000})

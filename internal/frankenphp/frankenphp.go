@@ -141,11 +141,15 @@ func InstallFrom(root, src string, build int, release func(minor string)) (strin
 	defer os.RemoveAll(staging)
 
 	dir := filepath.Join(staging, "build")
-	if info, err := os.Stat(src); err == nil && info.IsDir() {
+	info, err := os.Stat(src)
+	if err != nil {
+		return "", Info{}, err
+	}
+	if info.IsDir() {
 		err = copyTree(src, dir)
 	} else if archive.IsArchive(src) {
 		err = archive.Extract(src, dir)
-	} else if err == nil {
+	} else {
 		err = fmt.Errorf("%s is not a directory, .tar.gz or .zip", src)
 	}
 	if err != nil {

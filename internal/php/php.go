@@ -117,9 +117,11 @@ func InstallFrom(root, src string) (string, error) {
 
 	// A copy, since installing moves the package's files into place.
 	dir := filepath.Join(staging, "package")
-	if info, err := os.Stat(src); err != nil {
+	info, err := os.Stat(src)
+	if err != nil {
 		return "", err
-	} else if info.IsDir() {
+	}
+	if info.IsDir() {
 		err = fsutil.CopyTree(src, dir)
 	} else if archive.IsArchive(src) {
 		err = archive.Extract(src, dir)

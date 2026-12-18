@@ -261,6 +261,16 @@ func TestInstallFromAPackage(t *testing.T) {
 	}
 }
 
+func TestInstallFromCorruptArchive(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "php.zip")
+	if err := os.WriteFile(src, []byte("not a zip"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InstallFrom(t.TempDir(), src); err == nil || !strings.Contains(err.Error(), "unpack") {
+		t.Fatalf("corrupt archive: got %v, want the extract error", err)
+	}
+}
+
 func TestJobText(t *testing.T) {
 	for _, c := range []struct {
 		job  Job
