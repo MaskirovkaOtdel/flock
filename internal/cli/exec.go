@@ -25,7 +25,7 @@ import (
 )
 
 // tools are the commands Flock puts on PATH as shims.
-var tools = slices.Concat([]string{"php", "composer", "node", "npm", "npx", "redis-cli", "valkey-cli", rust.CLITool}, rust.Tools, golang.Tools, postgres.ClientTools)
+var tools = slices.Concat([]string{"php", "composer", "node", "npm", "npx", "redis-cli", "valkey-cli", "mysql", "mysqldump", rust.CLITool}, rust.Tools, golang.Tools, postgres.ClientTools)
 
 // cliAliases are other names for the flock command, installed next to it. On Linux `flk` is also
 // the one that never hands a call to util-linux's flock (see PassThrough).
@@ -194,6 +194,40 @@ func resolveTool(s *state, cwd, tool string, args []string) (path string, argv, 
 			args = append([]string{"-p", strconv.Itoa(port)}, args...)
 		}
 		return path, append([]string{path}, args...), nil, nil
+
+	case "mysql", "mysqldump":
+		// MySQL's clients when MySQL is installed, else MariaDB's, which work with either
+		// server. MariaDB calls its own mariadb and mariadb-dump; catalog.Tool finds
+		// whichever name the installed version ships.
+		kind := "client"
+		if tool == "mysqldump" {
+			kind = "dump"
+		}
+		var port int
+		if x, ok := s.cfg.Services.Extra("mysql"); ok {
+			if p, err := catalog.Tool(s.root, "mysql", x.Version, kind); err == nil {
+				path, port = p, x.Port
+			}
+		}
+		if path == "" {
+			if x, ok := s.cfg.Services.Extra("mariadb"); ok {
+				if p, err := catalog.Tool(s.root, "mariadb", x.Version, kind); err == nil {
+					path, port = p, x.Port
+				}
+			}
+		}
+		if path == "" {
+			return "", nil, nil, errMySQLMissing
+		}
+
+		// Default to Flock's server over TCP: the clients look for a socket where Flock's
+		// server has none. Explicit flags or MYSQL_* variables still win.
+		for key, value := range map[string]string{"MYSQL_HOST": "127.0.0.1", "MYSQL_TCP_PORT": strconv.Itoa(port)} {
+			if os.Getenv(key) == "" {
+				env = append(env, key+"="+value)
+			}
+		}
+		return path, append([]string{path}, args...), env, nil
 	}
 
 	if tool == rust.CLITool || slices.Contains(rust.Tools, tool) {

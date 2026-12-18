@@ -199,11 +199,71 @@ func TestRedisCLIUsesTheConfiguredPort(t *testing.T) {
 	}
 }
 
+func TestMySQLClientsUseTheInstalledServer(t *testing.T) {
+	root := t.TempDir()
+	touchAll := func(files ...string) {
+		for _, f := range files {
+			if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(f, nil, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	binFile := func(id, version, name string) string {
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
+		return filepath.Join(catalog.Dir(root, id, version), "bin", name)
+	}
+	cfg := withDefaults()
+	s := &state{root: root, cfg: cfg}
+	for _, tool := range []string{"mysql", "mysqldump"} {
+		if _, _, _, err := resolveTool(s, "/x", tool, nil); !errors.Is(err, errMySQLMissing) {
+			t.Fatalf("%s with nothing installed: %v", tool, err)
+		}
+	}
+
+	// With only MariaDB, mysqldump runs its mariadb-dump, on MariaDB's port.
+	touchAll(binFile("mariadb", "11.8.3", "mariadb-dump"))
+	cfg.Services.SetExtra("mariadb", config.Extra{Version: "11.8.3", Port: 3307})
+	dump, err := catalog.Tool(root, "mariadb", "11.8.3", "dump")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MYSQL_HOST", "")
+	t.Setenv("MYSQL_TCP_PORT", "")
+	path, argv, env, err := resolveTool(s, "/x", "mysqldump", []string{"laravel"})
+	if err != nil || path != dump || argv[1] != "laravel" {
+		t.Fatalf("got %s %v %v", path, argv, err)
+	}
+	joined := strings.Join(env, " ")
+	if !strings.Contains(joined, "MYSQL_HOST=127.0.0.1") || !strings.Contains(joined, "MYSQL_TCP_PORT=3307") {
+		t.Fatalf("MYSQL_HOST/MYSQL_TCP_PORT must default to Flock's server: %v", env)
+	}
+
+	// With MySQL installed, its own client wins; an explicit MYSQL_TCP_PORT too.
+	touchAll(binFile("mysql", "8.4.6", "mysql"))
+	cfg.Services.SetExtra("mysql", config.Extra{Version: "8.4.6", Port: 3306})
+	client, err := catalog.Tool(root, "mysql", "8.4.6", "client")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MYSQL_TCP_PORT", "3310")
+	path, _, env, err = resolveTool(s, "/x", "mysql", nil)
+	if err != nil || path != client || strings.Contains(strings.Join(env, " "), "MYSQL_TCP_PORT") {
+		t.Fatalf("got %s %v %v", path, env, err)
+	}
+}
+
 func TestShimToolRecognisesShimNames(t *testing.T) {
 	for argv0, want := range map[string]string{
 		`C:\Users\me\AppData\Roaming\Flock\bin\php.exe`: "php",
 		`C:\Users\me\AppData\Roaming\Flock\bin\PHP.EXE`: "php",
 		"composer":             "composer",
+		"mysql":                "mysql",
+		"mysqldump":            "mysqldump",
 		"/usr/local/bin/flock": "",
 		`C:\x\flock.exe`:       "",
 		`C:\x\flockd.exe`:      "",

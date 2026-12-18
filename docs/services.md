@@ -115,6 +115,8 @@ DB_USERNAME=root
 DB_PASSWORD=
 ```
 
+`mysql` and `mysqldump` are on your PATH. They run MySQL's clients when MySQL is installed, else MariaDB's, and default to Flock's server over TCP.
+
 ### MongoDB
 
 Uses the [mongodb/laravel-mongodb](https://github.com/mongodb/laravel-mongodb) package and PHP's `mongodb` extension.
