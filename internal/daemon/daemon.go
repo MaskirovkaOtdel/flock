@@ -73,12 +73,13 @@ type daemon struct {
 	// reloadMu serialises reloads (API requests and the retry loop); mutateMu serialises config edits.
 	reloadMu sync.Mutex
 	mutateMu sync.Mutex
-	dns      *dns.Server // written under reloadMu and mu
-	dnsErr   error       // why the DNS server isn't running (Windows, where it is optional)
-	mail     *mail.Server
-	// collector receives the PHP agent's dumps and events while capture is on.
+	dns      *dns.Server  // written under reloadMu and mu
+	dnsErr   error        // why the DNS server isn't running (Windows, where it is optional)
+	mail     *mail.Server // written under reloadMu and mu
+	// collector receives the PHP agent's dumps and events while capture is on;
+	// written under reloadMu and mu.
 	collector *capture.Collector
-	webUp     bool
+	webUp     bool // written under reloadMu and mu
 	php       *php.Manager
 	// binaries is the manifest of prebuilt packages for the configured channel, shared by the managers.
 	binaries *binaries.Catalog
@@ -137,17 +138,21 @@ func (d *daemon) shutdown() {
 	d.reloadMu.Lock()
 	defer d.reloadMu.Unlock()
 
-	if d.webUp {
+	d.mu.Lock()
+	webUp, dnsSrv, mailSrv, collector := d.webUp, d.dns, d.mail, d.collector
+	d.mu.Unlock()
+
+	if webUp {
 		_ = web.Stop()
 	}
-	if d.dns != nil {
-		_ = d.dns.Shutdown()
+	if dnsSrv != nil {
+		_ = dnsSrv.Shutdown()
 	}
-	if d.mail != nil {
-		_ = d.mail.Shutdown()
+	if mailSrv != nil {
+		_ = mailSrv.Shutdown()
 	}
-	if d.collector != nil {
-		_ = d.collector.Close()
+	if collector != nil {
+		_ = collector.Close()
 	}
 	d.procs.StopAll()
 }
@@ -237,40 +242,74 @@ func (d *daemon) setDNS(srv *dns.Server, err error) {
 	d.mu.Unlock()
 }
 
+// mailServer returns the running SMTP catcher, or nil.
+func (d *daemon) mailServer() *mail.Server {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.mail
+}
+
+func (d *daemon) setMail(srv *mail.Server) {
+	d.mu.Lock()
+	d.mail = srv
+	d.mu.Unlock()
+}
+
+// captureCollector returns the running dump collector, or nil.
+func (d *daemon) captureCollector() *capture.Collector {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.collector
+}
+
+func (d *daemon) setCollector(c *capture.Collector) {
+	d.mu.Lock()
+	d.collector = c
+	d.mu.Unlock()
+}
+
+func (d *daemon) setWebUp(up bool) {
+	d.mu.Lock()
+	d.webUp = up
+	d.mu.Unlock()
+}
+
 // ensureMail (re)starts the SMTP catcher when its port changed.
 func (d *daemon) ensureMail(cfg *config.Config) error {
 	addr := fmt.Sprintf("127.0.0.1:%d", cfg.Ports.SMTP)
-	if d.mail != nil && d.mail.Addr() == addr {
-		return nil
-	}
-	if d.mail != nil {
-		_ = d.mail.Shutdown()
-		d.mail = nil
+	if srv := d.mailServer(); srv != nil {
+		if srv.Addr() == addr {
+			return nil
+		}
+		_ = srv.Shutdown()
+		d.setMail(nil)
 	}
 
 	srv := mail.New(addr, filepath.Join(d.root, "mail"))
 	if err := srv.Start(); err != nil {
 		return fmt.Errorf("mail: %s", busy(cfg.Ports.SMTP, err))
 	}
-	d.mail = srv
+	d.setMail(srv)
 	return nil
 }
 
 // ensureCollector runs the agent's collector while capture is on, on the configured port.
 func (d *daemon) ensureCollector(cfg *config.Config) error {
 	addr := fmt.Sprintf("127.0.0.1:%d", cfg.Ports.Agent)
-	if d.collector != nil && (!cfg.Dumps || d.collector.Addr() != addr) {
-		_ = d.collector.Close()
-		d.collector = nil
+	c := d.captureCollector()
+	if c != nil && (!cfg.Dumps || c.Addr() != addr) {
+		_ = c.Close()
+		d.setCollector(nil)
+		c = nil
 	}
-	if !cfg.Dumps || d.collector != nil {
+	if !cfg.Dumps || c != nil {
 		return nil
 	}
 	c, err := capture.Listen(d.root, addr)
 	if err != nil {
 		return fmt.Errorf("capture: %s", busy(cfg.Ports.Agent, err))
 	}
-	d.collector = c
+	d.setCollector(c)
 	return nil
 }
 
@@ -1050,8 +1089,11 @@ func (d *daemon) reload() error {
 // because Caddy's own error does not say who holds them.
 func (d *daemon) applyWeb(cfg *config.Config, bind string, sites []web.Site, waiting []web.Waiting, rootless []web.Rootless, shares []web.Share, ca *certs.CA) error {
 	owned := map[int]bool{}
-	if d.webUp && d.cfg != nil {
-		owned[d.cfg.Ports.HTTP], owned[d.cfg.Ports.HTTPS] = true, true
+	d.mu.Lock()
+	webUp, prev := d.webUp, d.cfg
+	d.mu.Unlock()
+	if webUp && prev != nil {
+		owned[prev.Ports.HTTP], owned[prev.Ports.HTTPS] = true, true
 	}
 	for _, port := range []int{cfg.Ports.HTTP, cfg.Ports.HTTPS} {
 		if !owned[port] && !ports.Free(bind, port) {
@@ -1081,7 +1123,7 @@ func (d *daemon) applyWeb(cfg *config.Config, bind string, sites []web.Site, wai
 	if err != nil {
 		return err
 	}
-	d.webUp = true
+	d.setWebUp(true)
 	return nil
 }
 
