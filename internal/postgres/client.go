@@ -149,6 +149,9 @@ func readUntilReady(r *bufio.Reader) ([]string, error) {
 
 		switch kind {
 		case 'R':
+			if len(body) < 4 {
+				return nil, fmt.Errorf("postgres: malformed authentication message: body is %d bytes, want at least 4", len(body))
+			}
 			if code := binary.BigEndian.Uint32(body); code != 0 {
 				return nil, fmt.Errorf("postgres: unsupported authentication method %d (only trust is supported)", code)
 			}
