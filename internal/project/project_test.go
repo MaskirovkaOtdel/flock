@@ -91,6 +91,45 @@ func TestPinNodeWritesTheFileTheProjectUses(t *testing.T) {
 	}
 }
 
+func TestPinNodeReplacesTheSpecFile(t *testing.T) {
+	dir := t.TempDir()
+	spec := filepath.Join(dir, ".nvmrc")
+	write(t, spec, "20\n")
+	before, err := os.Stat(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	file, err := Pin(dir, Node, "22")
+	if err != nil || file != spec || read(t, file) != "22\n" {
+		t.Fatalf("pin over .nvmrc: %s %v", file, err)
+	}
+	after, err := os.Stat(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if os.SameFile(before, after) {
+		t.Fatal("Pin rewrote .nvmrc in place")
+	}
+	if after.Mode().Perm() != 0o644 {
+		t.Fatalf("mode = %v, want 0644", after.Mode().Perm())
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("directory holds %d entries, want only .nvmrc (no temp files left)", len(entries))
+	}
+
+	// A pin into a project with no spec file still creates .nvmrc.
+	fresh := t.TempDir()
+	file, err = Pin(fresh, Node, "24")
+	if err != nil || filepath.Base(file) != ".nvmrc" || read(t, file) != "24\n" {
+		t.Fatalf("new project: %s %v", file, err)
+	}
+}
+
 func TestPinAndUnpinPHPKeepOtherSettings(t *testing.T) {
 	dir := t.TempDir()
 	rc := filepath.Join(dir, RC)
