@@ -118,6 +118,11 @@ impl Client {
         self.request("GET", "/v1/frankenphp", None::<&()>, DEFAULT_TIMEOUT)
     }
 
+    /// Makes the daemon fetch the list of FrankenPHP builds now.
+    pub fn check_frankenphp(&self) -> Result<FrankenPhpState, Error> {
+        self.request("POST", "/v1/frankenphp/check", None::<&()>, CHECK_TIMEOUT)
+    }
+
     pub fn install_frankenphp(&self, minor: &str) -> Result<FrankenPhpState, Error> {
         self.request("POST", &format!("/v1/frankenphp/{}/install", escape(minor)), None::<&()>, DEFAULT_TIMEOUT)
     }
@@ -132,6 +137,10 @@ impl Client {
 
     pub fn uninstall_frankenphp(&self, minor: &str) -> Result<FrankenPhpState, Error> {
         self.request("DELETE", &format!("/v1/frankenphp/{}", escape(minor)), None::<&()>, CHANGE_TIMEOUT)
+    }
+
+    pub fn frankenphp_log(&self, minor: &str) -> Result<String, Error> {
+        self.text(&format!("/v1/frankenphp/{}/log", escape(minor)))
     }
 
     pub fn node_versions(&self) -> Result<NodeVersions, Error> {

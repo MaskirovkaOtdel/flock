@@ -482,6 +482,7 @@
   "php.downloads_frankenphp_for_php_mb": "Stáhne FrankenPHP pro PHP {0} ({1} MB)",
   "php.downloads_php_version_size_mb": "Stáhne PHP {version} ({size} MB)",
   "php.every_installed_version_runs_its": "Každá nainstalovaná verze má vlastní PHP-FPM pool. Weby používají výchozí verzi, pokud nemají připnutou jinou.",
+  "php.frankenphp_install_log": "Log instalace FrankenPHP pro PHP {version}",
   "php.loading_php_versions": "Načítají se verze PHP…",
   "php.no_install_log_yet": "Zatím žádný log instalace.",
   "php.open_ini": "Otevřít php.ini",

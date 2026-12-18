@@ -15,6 +15,16 @@ struct PHPPane: View {
         get { checkingState.wrappedValue }
         nonmutating set { checkingState.wrappedValue = newValue }
     }
+    private let frankenLogMinorState = State<String?>(initialValue: nil)
+    private var frankenLogMinor: String? {
+        get { frankenLogMinorState.wrappedValue }
+        nonmutating set { frankenLogMinorState.wrappedValue = newValue }
+    }
+    private let frankenCheckingState = State<Bool>(initialValue: false)
+    private var frankenChecking: Bool {
+        get { frankenCheckingState.wrappedValue }
+        nonmutating set { frankenCheckingState.wrappedValue = newValue }
+    }
 
     var body: some View {
         let store = model.settings
@@ -43,10 +53,14 @@ struct PHPPane: View {
                     if let frankenPHP = store.frankenPHP, frankenPHP.available {
                         Section {
                             ForEach(frankenPHP.builds) { build in
-                                FrankenPHPBuildRow(build: build)
+                                FrankenPHPBuildRow(build: build, showLog: { frankenLogMinor = build.php })
                             }
                         } header: {
-                            Text("common.frankenphp")
+                            HStack {
+                                Text("common.frankenphp")
+                                Spacer()
+                                frankenCheckedLine(frankenPHP)
+                            }
                         } footer: {
                             if !frankenPHP.checkError.isEmpty {
                                 Label(frankenPHP.checkError, systemImage: "exclamationmark.triangle.fill")
@@ -66,6 +80,9 @@ struct PHPPane: View {
         }
         .sheet(item: Binding(get: { logMinor.map(LogTarget.init) }, set: { logMinor = $0?.minor })) { target in
             PHPInstallLogSheet(minor: target.minor)
+        }
+        .sheet(item: Binding(get: { frankenLogMinor.map(LogTarget.init) }, set: { frankenLogMinor = $0?.minor })) { target in
+            FrankenPHPInstallLogSheet(minor: target.minor)
         }
         // A flock://install/php link (AppModel.handle): nothing installs until the user confirms here.
         .alert(linkRequest?.title ?? "", isPresented: Binding(get: { linkRequest != nil }, set: { if !$0 { model.pendingInstall = nil } }),
@@ -123,6 +140,31 @@ struct PHPPane: View {
             }
             .buttonStyle(.link)
             .disabled(checking)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .textCase(nil)
+    }
+
+    private func frankenCheckedLine(_ state: FrankenPHPState) -> some View {
+        HStack(spacing: 6) {
+            if let checked = state.checkedAt {
+                Text("node.checked \(checked, format: .relative(presentation: .named))")
+            } else {
+                Text("versions.not_checked")
+            }
+            Text(verbatim: "·")
+            Button {
+                frankenChecking = true
+                Task {
+                    await model.settings.performOnFrankenPHP { try await $0.checkFrankenPHP() }
+                    frankenChecking = false
+                }
+            } label: {
+                BusyLabel(title: "versions.check_now", busyTitle: "versions.checking", isBusy: frankenChecking)
+            }
+            .buttonStyle(.link)
+            .disabled(frankenChecking)
         }
         .font(.caption)
         .foregroundStyle(.secondary)
@@ -348,6 +390,7 @@ extension PHPReleaseRow {
 private struct FrankenPHPBuildRow: View {
     @Environment(AppModel.self) private var model
     let build: FrankenPHPBuild
+    let showLog: () -> Void
 
     private let confirmUninstallState = State<Bool>(initialValue: false)
     private var confirmUninstall: Bool {
@@ -442,10 +485,12 @@ private struct FrankenPHPBuildRow: View {
     @ViewBuilder
     private var actions: some View {
         if build.job?.isRunning == true {
+            Button("sites.show_log", action: showLog).buttonStyle(.link)
             Button("common.cancel") {
                 run { try await $0.cancelFrankenPHPJob(build.php) }
             }
         } else if build.job?.isFailed == true {
+            Button("sites.show_log", action: showLog).buttonStyle(.link)
             Button {
                 run { try await $0.installFrankenPHP(build.php) }
             } label: {
@@ -474,6 +519,7 @@ private struct FrankenPHPBuildRow: View {
                 .help(build.size > 0 ? String(localized: "php.downloads_frankenphp_for_php_mb \(build.latest) \(String(build.size / 1_000_000))") : "")
             }
             if build.isInstalled {
+                Button("versions.show_last_install_log", action: showLog).buttonStyle(.link)
                 Button("common.uninstall_ellipsis", role: .destructive) { confirmUninstall = true }
             }
         }
@@ -541,6 +587,65 @@ private struct PHPInstallLogSheet: View {
                     text = tail
                 }
                 let active = model.settings.php?.versions.first { $0.minor == minor }?.job?.isRunning ?? false
+                if !active, !text.isEmpty {
+                    break
+                }
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+    }
+}
+
+/// The tail of a FrankenPHP build's install log, refreshed while the sheet is open.
+private struct FrankenPHPInstallLogSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let minor: String
+
+    private let textState = State<String>(initialValue: "")
+    private var text: String {
+        get { textState.wrappedValue }
+        nonmutating set { textState.wrappedValue = newValue }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("php.frankenphp_install_log \(minor)").font(.headline)
+                Spacer()
+                Button("common.copy") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(text, forType: .string)
+                }
+                .disabled(text.isEmpty)
+                Button("common.done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+
+            ScrollViewReader { proxy in
+                ScrollView {
+                    Text(text.isEmpty ? String(localized: "php.no_install_log_yet") : text)
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                    Color.clear.frame(height: 1).id("end")
+                }
+                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
+                .onChange(of: text) { proxy.scrollTo("end", anchor: .bottom) }
+            }
+        }
+        .padding(16)
+        .frame(width: 720, height: 460)
+        .task {
+            while !Task.isCancelled {
+                let log = await model.settings.frankenPHPInstallLog(minor)
+                let lines = log.split(separator: "\n", omittingEmptySubsequences: false)
+                let tail = lines.suffix(400).joined(separator: "\n")
+                if tail != text {
+                    text = tail
+                }
+                let active = model.settings.frankenPHP?.builds.first { $0.php == minor }?.job?.isRunning ?? false
                 if !active, !text.isEmpty {
                     break
                 }

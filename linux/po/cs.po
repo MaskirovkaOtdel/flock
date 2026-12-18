@@ -832,6 +832,9 @@ msgstr "Stáhne PHP {version} ({size} MB)"
 msgid "php.every_installed_version_runs_its"
 msgstr "Každá nainstalovaná verze má vlastní PHP-FPM pool. Weby používají výchozí verzi, pokud nemají připnutou jinou."
 
+msgid "php.frankenphp_install_log"
+msgstr "Log instalace FrankenPHP pro PHP {version}"
+
 msgid "php.loading_php_versions"
 msgstr "Načítají se verze PHP…"
 

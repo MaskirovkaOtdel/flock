@@ -482,6 +482,7 @@
   "php.downloads_frankenphp_for_php_mb": "Descarga FrankenPHP para PHP {0} ({1} MB)",
   "php.downloads_php_version_size_mb": "Descarga PHP {version} ({size} MB)",
   "php.every_installed_version_runs_its": "Cada versión instalada ejecuta su propio pool de PHP-FPM. Los sitios usan la predeterminada salvo que tengan una versión fijada.",
+  "php.frankenphp_install_log": "Registro de instalación de FrankenPHP para PHP {version}",
   "php.loading_php_versions": "Cargando las versiones de PHP…",
   "php.no_install_log_yet": "Aún no hay registro de instalación.",
   "php.open_ini": "Abrir php.ini",

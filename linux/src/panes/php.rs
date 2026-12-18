@@ -34,6 +34,7 @@ struct Inner {
     /// Rows with a request waiting for the daemon: "php 8.4", "frankenphp 8.4".
     busy: RefCell<BTreeSet<String>>,
     checking: Cell<bool>,
+    franken_checking: Cell<bool>,
     loading: Cell<bool>,
     loaded_at: Cell<Option<Instant>>,
     shown: RefCell<Option<String>>,
@@ -50,6 +51,7 @@ impl PhpPane {
             inis: RefCell::default(),
             busy: RefCell::default(),
             checking: Cell::new(false),
+            franken_checking: Cell::new(false),
             loading: Cell::new(false),
             loaded_at: Cell::new(None),
             shown: RefCell::default(),
@@ -128,7 +130,13 @@ impl Inner {
         self.ask_link();
         let versions = self.versions.borrow().clone();
         let franken = self.frankenphp.borrow().clone();
-        let key = format!("{versions:?}{franken:?}{:?}{:?}{}", self.inis.borrow(), self.busy.borrow(), self.checking.get());
+        let key = format!(
+            "{versions:?}{franken:?}{:?}{:?}{}{}",
+            self.inis.borrow(),
+            self.busy.borrow(),
+            self.checking.get(),
+            self.franken_checking.get()
+        );
         if self.shown.borrow().as_deref() == Some(key.as_str()) {
             return;
         }
@@ -148,6 +156,7 @@ impl Inner {
         let mut groups = vec![fpm.upcast()];
         if let Some(franken) = franken.filter(|f| f.available) {
             let builds = group("FrankenPHP", &franken.check_error);
+            builds.set_header_suffix(Some(&self.franken_check_button(franken.checked_at.as_deref())));
             for build in franken.builds.iter().flatten() {
                 builds.add(&self.frankenphp_row(build));
             }
@@ -168,6 +177,26 @@ impl Inner {
                 let result = gio::spawn_blocking(|| Client.check_php()).await.expect("check request");
                 this.checking.set(false);
                 this.apply_php(result);
+            });
+        });
+        check.add_css_class("flat");
+        check.add_css_class("caption");
+        line.append(&check);
+        line.upcast()
+    }
+
+    fn franken_check_button(self: &Rc<Self>, checked_at: Option<&str>) -> gtk::Widget {
+        let line = gtk::Box::builder().spacing(6).build();
+        line.append(&gtk::Label::builder().label(checked_text(checked_at)).css_classes(["caption", "dim-label"]).build());
+        let this = self.clone();
+        let check = busy_button(tr!("versions.check_now"), tr!("versions.checking"), self.franken_checking.get(), move || {
+            this.franken_checking.set(true);
+            this.render();
+            let this = this.clone();
+            glib::spawn_future_local(async move {
+                let result = gio::spawn_blocking(|| Client.check_frankenphp()).await.expect("check request");
+                this.franken_checking.set(false);
+                this.apply_frankenphp(result);
             });
         });
         check.add_css_class("flat");
@@ -399,6 +428,17 @@ impl Inner {
         show_log(&self.view.scrolled, &tr!("php.php_version_install_log", version = minor), move || Client.php_log(&m), running);
     }
 
+    fn show_frankenphp_log(self: &Rc<Self>, minor: &str) {
+        let (m, this, m2) = (minor.to_owned(), self.clone(), minor.to_owned());
+        let running = move || {
+            this.frankenphp
+                .borrow()
+                .as_ref()
+                .is_some_and(|f| f.builds.iter().flatten().any(|b| b.php == m2 && b.job.as_ref().is_some_and(|j| j.running())))
+        };
+        show_log(&self.view.scrolled, &tr!("php.frankenphp_install_log", version = minor), move || Client.frankenphp_log(&m), running);
+    }
+
     fn frankenphp_row(self: &Rc<Self>, build: &FrankenPhpBuild) -> adw::ActionRow {
         let installed = !build.installed.is_empty();
         let row = adw::ActionRow::builder().title(format!("PHP {}", build.php)).build();
@@ -430,9 +470,17 @@ impl Inner {
                 this.run_frankenphp(&m, move |c| f(&c, &m2));
             })
         };
+        let log = {
+            let (this, minor) = (self.clone(), minor.clone());
+            move || this.show_frankenphp_log(&minor)
+        };
         match build.job.as_ref() {
-            Some(job) if job.running() => actions.append(&run(tr!("common.cancel"), false, Client::cancel_frankenphp)),
+            Some(job) if job.running() => {
+                actions.append(&button(tr!("sites.show_log"), false, log.clone()));
+                actions.append(&run(tr!("common.cancel"), false, Client::cancel_frankenphp));
+            }
             Some(job) if job.failed() => {
+                actions.append(&button(tr!("sites.show_log"), false, log.clone()));
                 actions.append(&run(tr!("common.retry"), false, Client::install_frankenphp));
                 actions.append(&run(tr!("sites.share.dismiss"), false, Client::dismiss_frankenphp));
             }
@@ -450,6 +498,7 @@ impl Inner {
                     actions.append(&run(&label, true, Client::install_frankenphp));
                 }
                 if installed {
+                    actions.append(&button(tr!("versions.show_last_install_log"), false, log.clone()));
                     let (this, m, r) = (self.clone(), minor.clone(), row.clone());
                     let uninstall = button(tr!("common.uninstall_ellipsis"), false, move || {
                         let (t, m) = (this.clone(), m.clone());

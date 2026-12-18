@@ -334,6 +334,10 @@ final class SettingsStore {
         (try? await client.phpInstallLog(minor)) ?? ""
     }
 
+    func frankenPHPInstallLog(_ minor: String) async -> String {
+        (try? await client.frankenPHPLog(minor)) ?? ""
+    }
+
     /// The PHP extensions a site needs, or why the daemon couldn't tell.
     func siteExtensions(_ site: String) async -> Result<ExtensionReport, Error> {
         do {

@@ -7135,6 +7135,29 @@
         }
       }
     },
+    "php.frankenphp_install_log %@" : {
+      "comment" : "{version}: the PHP minor, e.g. 8.4",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log instalace FrankenPHP pro PHP %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FrankenPHP for PHP %@ install log"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registro de instalación de FrankenPHP para PHP %@"
+          }
+        }
+      }
+    },
     "php.loading_php_versions" : {
       "localizations" : {
         "cs" : {

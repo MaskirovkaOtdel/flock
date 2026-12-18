@@ -825,6 +825,9 @@ msgstr "Descarga PHP {version} ({size} MB)"
 msgid "php.every_installed_version_runs_its"
 msgstr "Cada versión instalada ejecuta su propio pool de PHP-FPM. Los sitios usan la predeterminada salvo que tengan una versión fijada."
 
+msgid "php.frankenphp_install_log"
+msgstr "Registro de instalación de FrankenPHP para PHP {version}"
+
 msgid "php.loading_php_versions"
 msgstr "Cargando las versiones de PHP…"
 

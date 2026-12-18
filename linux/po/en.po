@@ -864,6 +864,10 @@ msgstr "Downloads PHP {version} ({size} MB)"
 msgid "php.every_installed_version_runs_its"
 msgstr "Every installed version runs its own PHP-FPM pool. Sites use the default unless pinned to a version."
 
+#. {version}: the PHP minor, e.g. 8.4
+msgid "php.frankenphp_install_log"
+msgstr "FrankenPHP for PHP {version} install log"
+
 msgid "php.loading_php_versions"
 msgstr "Loading PHP versions…"
 
