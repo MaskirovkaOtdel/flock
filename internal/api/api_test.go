@@ -172,6 +172,55 @@ func TestSettingsOnlyChangeGivenKeys(t *testing.T) {
 	}
 }
 
+func TestSiteCreateAndSettingsValidateVersions(t *testing.T) {
+	b := &fakeBackend{root: t.TempDir()}
+	srv := serve(t, b, "")
+	project := t.TempDir()
+
+	// POST /v1/sites must validate the PHP version like PATCH does: a version that is
+	// not installed is rejected and no site is stored.
+	if resp, body := call(t, "POST", srv.URL+"/v1/sites", "", `{"path":`+jsonString(project)+`,"php":"5.6"}`); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("uninstalled PHP on create must be rejected, got %d %s", resp.StatusCode, body)
+	}
+	if _, ok := b.config(t).FindSite(filepath.Base(project)); ok {
+		t.Fatalf("a rejected create must not store the site: %+v", b.config(t).Sites)
+	}
+
+	// With that PHP installed (php.Installed wants the CLI binary in place), the same
+	// create succeeds and stores the pin.
+	bin := filepath.Join(b.root, "php", "8.4", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "php"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if resp, body := call(t, "POST", srv.URL+"/v1/sites", "", `{"path":`+jsonString(project)+`,"php":"8.4"}`); resp.StatusCode != http.StatusOK {
+		t.Fatalf("installed PHP on create: %d %s", resp.StatusCode, body)
+	}
+	if site, ok := b.config(t).FindSite(filepath.Base(project)); !ok || site.PHP != "8.4" {
+		t.Fatalf("site not linked with its PHP pin: %+v", b.config(t).Sites)
+	}
+
+	// applySettings must validate default_node like default_php: nothing installed yet.
+	if resp, _ := call(t, "POST", srv.URL+"/v1/settings", "", `{"default_node":"22"}`); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("uninstalled default Node must be rejected, got %d", resp.StatusCode)
+	}
+	// node.Installed lists full releases; the default names the major of one of them.
+	if err := os.MkdirAll(filepath.Join(b.root, "node", "22.11.0"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if resp, body := call(t, "POST", srv.URL+"/v1/settings", "", `{"default_node":"22"}`); resp.StatusCode != http.StatusOK {
+		t.Fatalf("installed default Node: %d %s", resp.StatusCode, body)
+	}
+	if cfg := b.config(t); cfg.DefaultNode != "22" {
+		t.Fatalf("default Node not stored: %+v", cfg)
+	}
+	if resp, _ := call(t, "POST", srv.URL+"/v1/settings", "", `{"default_node":"20"}`); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("a Node major with no installed release must be rejected, got %d", resp.StatusCode)
+	}
+}
+
 func TestChannelSetting(t *testing.T) {
 	b := &fakeBackend{root: t.TempDir()}
 	srv := serve(t, b, "")

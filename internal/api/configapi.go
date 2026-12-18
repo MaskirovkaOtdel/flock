@@ -162,9 +162,8 @@ func applySettings(root string, cfg *config.Config, s Settings) error {
 		cfg.DumpsInPage = *s.DumpsInPage
 	}
 	if s.DefaultPHP != nil {
-		installed, _ := php.Installed(root)
-		if !slices.Contains(installed, *s.DefaultPHP) {
-			return invalid("PHP %s is not installed", *s.DefaultPHP)
+		if err := checkPHPInstalled(root, *s.DefaultPHP); err != nil {
+			return err
 		}
 		cfg.DefaultPHP = *s.DefaultPHP
 	}
@@ -182,9 +181,36 @@ func applySettings(root string, cfg *config.Config, s Settings) error {
 		if *s.DefaultNode == "" {
 			return invalid("default_node must not be empty")
 		}
+		if err := checkNodeInstalled(root, *s.DefaultNode); err != nil {
+			return err
+		}
 		cfg.DefaultNode = *s.DefaultNode
 	}
 	return nil
+}
+
+// checkPHPInstalled rejects a PHP version that is not installed under root. Callers that
+// treat an empty version as "no pin" guard for it themselves, as the PATCH site handler
+// does; an empty version is not installed, so it is rejected here.
+func checkPHPInstalled(root, version string) error {
+	installed, _ := php.Installed(root)
+	if !slices.Contains(installed, version) {
+		return invalid("PHP %s is not installed", version)
+	}
+	return nil
+}
+
+// checkNodeInstalled is checkPHPInstalled for a Node.js major. node.Installed lists full
+// releases ("22.11.0") while a default or pin names the major ("22"), so a major counts as
+// installed when any installed release has that major.
+func checkNodeInstalled(root, major string) error {
+	versions, _ := node.Installed(root)
+	for _, v := range versions {
+		if node.MajorOf(v) == major {
+			return nil
+		}
+	}
+	return invalid("Node.js %s is not installed", major)
 }
 
 func decodeBody(r *http.Request, v any) error {
@@ -267,6 +293,11 @@ func registerConfig(mux *http.ServeMux, b Backend) {
 			if info, err := os.Stat(body.Path); err != nil || !info.IsDir() {
 				return invalid("%s is not a directory", body.Path)
 			}
+			if body.PHP != "" {
+				if err := checkPHPInstalled(b.Root(), body.PHP); err != nil {
+					return err
+				}
+			}
 			site := config.Site{Path: filepath.Clean(body.Path), PHP: body.PHP, Secured: body.Secured}
 			if body.Domain != "" {
 				if err := cfg.SetDomain(&site, body.Domain); err != nil {
@@ -323,9 +354,10 @@ func registerConfig(mux *http.ServeMux, b Backend) {
 				site.Secured = *body.Secured
 			}
 			if body.PHP != nil {
-				installed, _ := php.Installed(b.Root())
-				if *body.PHP != "" && !slices.Contains(installed, *body.PHP) {
-					return invalid("PHP %s is not installed", *body.PHP)
+				if *body.PHP != "" {
+					if err := checkPHPInstalled(b.Root(), *body.PHP); err != nil {
+						return err
+					}
 				}
 				site.PHP = *body.PHP
 			}
