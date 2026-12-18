@@ -70,6 +70,80 @@ func Clear(dir, inbox string) error {
 	return os.RemoveAll(filepath.Join(dir, InboxName(inbox)))
 }
 
+// enforceQuota trims the store back under its caps after a message lands in
+// inboxDir: the inbox keeps its newest MaxMessagesPerInbox messages, and the
+// store as a whole drops its oldest messages while it exceeds MaxStoreBytes.
+// Message file names are timestamp IDs, so name order is age order.
+func enforceQuota(root, inboxDir string) error {
+	paths, err := inboxMessages(inboxDir)
+	if err != nil {
+		return err
+	}
+	for len(paths) > MaxMessagesPerInbox {
+		if err := removeMessage(paths[0]); err != nil {
+			return err
+		}
+		paths = paths[1:]
+	}
+	return trimStoreBytes(root)
+}
+
+// inboxMessages returns the stored message paths in one inbox, oldest first.
+func inboxMessages(inboxDir string) ([]string, error) {
+	entries, err := os.ReadDir(inboxDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	paths := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".eml") {
+			paths = append(paths, filepath.Join(inboxDir, e.Name()))
+		}
+	}
+	sort.Strings(paths)
+	return paths, nil
+}
+
+// trimStoreBytes drops the oldest messages across all inboxes until the
+// store fits MaxStoreBytes.
+func trimStoreBytes(root string) error {
+	paths, err := filepath.Glob(filepath.Join(root, "*", "*.eml"))
+	if err != nil {
+		return err
+	}
+	sort.Slice(paths, func(i, j int) bool { return filepath.Base(paths[i]) < filepath.Base(paths[j]) })
+
+	sizes := make([]int64, len(paths))
+	var total int64
+	for i, path := range paths {
+		info, err := os.Stat(path)
+		if err != nil {
+			continue // vanished mid-scan (Clear, another trim); skip it
+		}
+		sizes[i] = info.Size()
+		total += info.Size()
+	}
+	for total > MaxStoreBytes && len(paths) > 0 {
+		if err := removeMessage(paths[0]); err != nil {
+			return err
+		}
+		total -= sizes[0]
+		paths, sizes = paths[1:], sizes[1:]
+	}
+	return nil
+}
+
+// removeMessage deletes a stored message, tolerating a concurrent removal.
+func removeMessage(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 func read(path string) (Message, error) {
 	f, err := os.Open(path)
 	if err != nil {

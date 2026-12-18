@@ -23,6 +23,14 @@ import (
 // MaxMessageBytes is the largest message the catcher accepts.
 const MaxMessageBytes = 25 << 20
 
+// MaxMessagesPerInbox caps how many messages one inbox keeps; once a new
+// message pushes an inbox past the cap, the oldest messages are dropped.
+const MaxMessagesPerInbox = 1000
+
+// MaxStoreBytes caps the total size of the mail store across all inboxes;
+// the oldest messages are dropped until the store fits again.
+const MaxStoreBytes = 500 << 20
+
 // DefaultInbox receives mail sent without (meaningful) credentials.
 const DefaultInbox = "default"
 
@@ -127,7 +135,14 @@ func (s *session) Data(r io.Reader) error {
 		return err
 	}
 
-	return os.Rename(tmp.Name(), filepath.Join(inboxDir, newID()+".eml"))
+	if err := os.Rename(tmp.Name(), filepath.Join(inboxDir, newID()+".eml")); err != nil {
+		return err
+	}
+
+	// The message is stored; trimming the store back under its caps is
+	// best-effort and must not fail the delivery.
+	_ = enforceQuota(s.dir, inboxDir)
+	return nil
 }
 
 var seq atomic.Uint64
