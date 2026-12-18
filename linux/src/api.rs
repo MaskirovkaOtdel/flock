@@ -688,6 +688,23 @@ pub struct SiteTypeInfo {
     pub dev_server: bool,
 }
 
+/// A service runs unless it is stopped (config.Services.Running), so an extra the daemon
+/// describes without an enabled field counts as on, as the other apps decode it.
+fn default_true() -> bool {
+    true
+}
+
+/// The daemon's own baseline for a default install (internal/daemon/defaults.go): with nothing
+/// pending, the install is done.
+fn default_done() -> String {
+    "done".to_owned()
+}
+
+/// The channel a daemon that doesn't say otherwise serves (config.ChannelOf).
+fn default_channel() -> String {
+    "stable".to_owned()
+}
+
 /// GET /v1/status (api.Status).
 #[derive(Deserialize, Debug, Clone, PartialEq, Default)]
 #[serde(default)]
@@ -734,6 +751,7 @@ pub struct DefaultsStatus {
 pub struct DefaultInstall {
     pub version: String,
     /// waiting, installing, failed or done.
+    #[serde(default = "default_done")]
     pub state: String,
     pub error: String,
 }
@@ -761,6 +779,7 @@ pub struct Config {
     pub tld: String,
     pub default_php: String,
     pub default_node: String,
+    #[serde(default = "default_channel")]
     pub channel: String,
     pub root: String,
     pub ports: Ports,
@@ -774,7 +793,13 @@ pub struct Config {
 pub struct Ports {
     pub http: u16,
     pub https: u16,
+    pub dns: u16,
     pub smtp: u16,
+    pub postgres: u16,
+    pub dumps: u16,
+    /// The collector the PHP agent sends dumps and events to.
+    pub agent: u16,
+    pub api: u16,
 }
 
 #[derive(Deserialize, Debug, Clone, PartialEq, Default)]
@@ -908,12 +933,20 @@ impl Catalog {
 pub struct CatalogEntry {
     pub id: String,
     pub name: String,
+    pub category: String,
+    pub description: String,
+    pub available: bool,
+    /// Why it isn't available here, "" when it is.
+    pub unavailable: String,
     pub estimate: String,
     pub installed: String,
     pub line: String,
     pub latest: String,
     pub update: bool,
+    /// Why the active build was withdrawn, "" when it wasn't.
+    pub yanked: String,
     pub port: u16,
+    pub default_port: u16,
     pub lines: Option<Vec<CatalogLine>>,
     pub job: Option<CatalogJob>,
 }
@@ -1119,6 +1152,9 @@ impl LogEntry {
 #[serde(default)]
 pub struct Mcp {
     pub clients: Option<Vec<McpClient>>,
+    /// The command the clients start (the installed flock binary) and its arguments.
+    pub command: String,
+    pub args: Option<Vec<String>>,
     pub snippet: String,
 }
 
@@ -1129,6 +1165,8 @@ pub struct McpClient {
     pub name: String,
     /// registered, available or missing.
     pub state: String,
+    /// The file the registration lives in.
+    pub config: String,
     pub problem: String,
 }
 
@@ -1170,6 +1208,7 @@ pub struct ExtraStatus {
     pub name: String,
     pub version: String,
     pub port: u16,
+    #[serde(default = "default_true")]
     pub enabled: bool,
     pub up: bool,
 }
@@ -1680,6 +1719,8 @@ pub struct PhpExtension {
 pub struct AppTemplate {
     pub key: String,
     pub name: String,
+    /// The key of the type of site it makes ("php", "rust", ...).
+    pub site_type: String,
     /// Whether it takes a running MySQL or MariaDB.
     pub requires_db: bool,
     /// What its first app has Flock download before it is made, which takes a few minutes: a
@@ -2023,6 +2064,7 @@ mod tests {
             AppTemplate {
                 key: "laravel-rust".to_owned(),
                 name: "Laravel for Rust".to_owned(),
+                site_type: "rust".to_owned(),
                 requires_db: false,
                 downloads: "Rust".to_owned()
             }
@@ -2049,6 +2091,55 @@ mod tests {
                 "secured": true
             })
         );
+    }
+
+    // The fields the daemon sends that the models used to drop, and the fallbacks for the ones
+    // it may leave out, aligned with the macOS and Windows models.
+    #[test]
+    fn decodes_the_full_config_catalog_and_mcp_payloads() {
+        let config: Config = serde_json::from_str(
+            r#"{"tld":"test","default_php":"8.4","ports":{"http":80,"https":443,"dns":53535,"smtp":2525,"postgres":5432,"dumps":9912,"agent":9913,"api":53531}}"#,
+        )
+        .unwrap();
+        assert_eq!(config.channel, "stable");
+        assert_eq!(
+            (config.ports.http, config.ports.dns, config.ports.postgres, config.ports.dumps, config.ports.agent, config.ports.api),
+            (80, 53535, 5432, 9912, 9913, 53531)
+        );
+
+        let catalog: Catalog = serde_json::from_str(
+            r#"{"services":[{"id":"mysql","name":"MySQL","category":"database","description":"MySQL server",
+                "available":false,"unavailable":"not published for this platform","estimate":"about 170 MB download",
+                "installed":"8.4.0","line":"8","latest":"8.4.3","update":true,"yanked":"build withdrawn",
+                "port":3307,"default_port":3306,"lines":[],"job":null}]}"#,
+        )
+        .unwrap();
+        let entry = catalog.find("mysql").unwrap();
+        assert_eq!(entry.category, "database");
+        assert_eq!(entry.description, "MySQL server");
+        assert!(!entry.available);
+        assert_eq!(entry.unavailable, "not published for this platform");
+        assert_eq!(entry.yanked, "build withdrawn");
+        assert_eq!((entry.port, entry.default_port), (3307, 3306));
+
+        let mcp: Mcp = serde_json::from_str(
+            r#"{"clients":[{"id":"claude","name":"Claude Code","state":"registered","config":"/home/a/.claude.json","problem":""}],
+                "command":"/usr/local/bin/flock","args":["mcp"],"snippet":"{}"}"#,
+        )
+        .unwrap();
+        assert_eq!(mcp.command, "/usr/local/bin/flock");
+        assert_eq!(mcp.args.as_deref(), Some(&["mcp".to_owned()][..]));
+        assert_eq!(mcp.clients.unwrap()[0].config, "/home/a/.claude.json");
+
+        let status: Status = serde_json::from_str(
+            r#"{"extras":[{"id":"mysql","name":"MySQL","port":3306,"up":true}],
+                "defaults":{"php":{"version":"8.5"},"node":{"version":"24","state":"installing"}}}"#,
+        )
+        .unwrap();
+        assert!(status.extras[0].enabled);
+        let defaults = status.defaults.unwrap();
+        assert_eq!(defaults.php.state, "done");
+        assert_eq!(defaults.node.state, "installing");
     }
 
     #[test]

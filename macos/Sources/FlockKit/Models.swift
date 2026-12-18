@@ -604,7 +604,7 @@ public struct Status: Decodable, Sendable, Equatable {
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             version = try c.decodeIfPresent(String.self, forKey: .version) ?? ""
-            state = try c.decodeIfPresent(State.self, forKey: .state) ?? .unknown
+            state = try c.decodeIfPresent(State.self, forKey: .state) ?? .done
             error = try c.decodeIfPresent(String.self, forKey: .error) ?? ""
         }
     }
