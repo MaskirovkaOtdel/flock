@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -229,9 +230,9 @@ func TestCleanupReportsReadFailure(t *testing.T) {
 	previous := log.Writer()
 	log.SetOutput(&output)
 	defer log.SetOutput(previous)
-	path := filepath.Join(t.TempDir(), "missing", "svc.log")
+	path := filepath.Join(t.TempDir(), "missing", `svc\log`)
 	deleteOutdatedLogs(path)
-	if !strings.Contains(output.String(), path) || !strings.Contains(output.String(), "read rotated logs") {
+	if !strings.Contains(output.String(), strconv.Quote(path)) || !strings.Contains(output.String(), "read rotated logs") {
 		t.Fatalf("cleanup failure not reported: %q", output.String())
 	}
 }
