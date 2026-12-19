@@ -16,10 +16,15 @@ import (
 // Laravel projects pin them, like PHP 7.4.
 const MinimumMajor = 16
 
-// Line is one major version of Node.js, e.g. 22.
+// Line is one major version of Node.js, e.g. 22. The lifecycle fields come from the
+// manifest's lines data and are empty when it has none for the major.
 type Line struct {
-	Major  string `json:"major"`
-	Latest string `json:"latest"` // newest release in the channel, e.g. "22.11.0"
+	Major    string `json:"major"`
+	Latest   string `json:"latest"` // newest release in the channel, e.g. "22.11.0"
+	LTS      bool   `json:"lts"`
+	Codename string `json:"codename"`
+	Support  string `json:"support"` // end of active support, a date
+	EOL      string `json:"eol"`     // end of security fixes, a date
 }
 
 // Lines returns the majors the manifest publishes for this platform, newest first.
@@ -27,7 +32,11 @@ func Lines(manifest *binaries.Manifest) []Line {
 	var lines []Line
 	for major, v := range published(manifest) {
 		if majorOf(major) >= MinimumMajor {
-			lines = append(lines, Line{Major: major, Latest: v.Version})
+			line := Line{Major: major, Latest: v.Version}
+			if info, ok := manifest.Line("node", major); ok {
+				line.LTS, line.Codename, line.Support, line.EOL = info.LTS, info.Codename, info.Support, info.EOL
+			}
+			lines = append(lines, line)
 		}
 	}
 	sortLines(lines)

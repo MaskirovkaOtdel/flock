@@ -299,6 +299,21 @@ func TestWindowsOffersPHPOnlyWithItsExtensionPack(t *testing.T) {
 	}
 }
 
+func TestDescribeCarriesTheManifestLifecycle(t *testing.T) {
+	m := &binaries.Manifest{Lines: map[string]map[string]binaries.LineInfo{
+		Package: {"8.4": {Support: "2026-12-31", EOL: "2028-12-31"}},
+	}}
+	if r := describe(m, "macos-arm64", t.TempDir(), "8.4"); r.Support != "2026-12-31" || r.EOL != "2028-12-31" {
+		t.Errorf("8.4 lifecycle: got %+v", r)
+	}
+	if r := describe(m, "macos-arm64", t.TempDir(), "8.3"); r.Support != "" || r.EOL != "" {
+		t.Errorf("8.3 has no lines entry: got %+v", r)
+	}
+	if r := describe(nil, "macos-arm64", t.TempDir(), "8.4"); r.Support != "" || r.EOL != "" {
+		t.Errorf("no manifest: got %+v", r)
+	}
+}
+
 func TestLatestStableSkipsPreReleasesAndWithdrawnBuilds(t *testing.T) {
 	entry := binaries.Entry{Build: 1, URL: "u", SHA256: "s"}
 	rc := binaries.Entry{Build: 1, URL: "u", SHA256: "s", Prerelease: true}

@@ -93,6 +93,17 @@ func (s *Server) Publish(pkg, version string, build int, archive []byte, yanked 
 	s.manifest.Serial++
 }
 
+// SetLines sets the lifecycle data of a package's release lines in the manifest.
+func (s *Server) SetLines(pkg string, lines map[string]binaries.LineInfo) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.manifest.Lines == nil {
+		s.manifest.Lines = map[string]map[string]binaries.LineInfo{}
+	}
+	s.manifest.Lines[pkg] = lines
+	s.manifest.Serial++
+}
+
 // Withdraw removes a version of pkg from the manifest.
 func (s *Server) Withdraw(pkg, version string) {
 	s.mu.Lock()

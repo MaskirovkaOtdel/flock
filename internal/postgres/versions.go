@@ -65,6 +65,9 @@ type MajorVersion struct {
 	HasData    bool     `json:"has_data"`
 	DataSize   int64    `json:"data_size"`
 	EOL        string   `json:"eol"`
+	LTS        bool     `json:"lts"`
+	Codename   string   `json:"codename"`
+	Support    string   `json:"support"`    // end of active support, "" when the manifest has none
 	Busy       string   `json:"busy"`       // "" | "installing" | "updating" | "switching" | "uninstalling"
 	Extensions []string `json:"extensions"` // names of the extensions installed for it
 }
@@ -219,6 +222,14 @@ func (m *Manager) Versions() Versions {
 			EOL:        EndOfLife[major],
 			Busy:       m.busy[major],
 			Extensions: InstalledExtensions(m.root(), major),
+		}
+		// The manifest's lifecycle data wins over the built-in table; the table stays as
+		// the fallback for lines (and manifests) that have none.
+		if info, ok := manifest.Line(Package, major); ok {
+			if info.EOL != "" {
+				v.EOL = info.EOL
+			}
+			v.LTS, v.Codename, v.Support = info.LTS, info.Codename, info.Support
 		}
 		offer, ok := available[major]
 		if ok {

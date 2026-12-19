@@ -86,6 +86,28 @@ type Manifest struct {
 	Generated time.Time                              `json:"generated"`
 	Expires   time.Time                              `json:"expires"`
 	Packages  map[string]map[string]map[string]Entry `json:"packages"` // package → version → platform
+	// Lines is the lifecycle of the packages' release lines (package → line), when the
+	// manifest carries it; older manifests have none.
+	Lines map[string]map[string]LineInfo `json:"lines,omitempty"`
+}
+
+// LineInfo is the lifecycle of one release line of a package. Every field is optional: a line
+// only carries what upstream publishes for it.
+type LineInfo struct {
+	LTS      bool   `json:"lts,omitempty"`
+	Codename string `json:"codename,omitempty"`
+	Support  string `json:"support,omitempty"` // end of active support, a date
+	EOL      string `json:"eol,omitempty"`     // end of security fixes, a date
+}
+
+// Line returns the lifecycle of one release line of a package, and whether the manifest has
+// any for it.
+func (m *Manifest) Line(pkg, line string) (LineInfo, bool) {
+	if m == nil {
+		return LineInfo{}, false
+	}
+	info, ok := m.Lines[pkg][line]
+	return info, ok
 }
 
 // Entry is the newest build of a package version for one platform in the channel. A higher Build

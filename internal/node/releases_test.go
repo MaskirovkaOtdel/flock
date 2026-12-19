@@ -56,3 +56,31 @@ func TestLatestLTSIsTheNewestMajorWhoseNewestReleaseIsLTS(t *testing.T) {
 		t.Errorf("no manifest: got %q", got)
 	}
 }
+
+func TestLinesCarryTheManifestLifecycle(t *testing.T) {
+	platform := binaries.Platform()
+	if platform == "" {
+		t.Skip("no packages for this platform")
+	}
+	release := map[string]binaries.Entry{platform: {Build: 1, URL: "u", SHA256: "s", LTS: true}}
+	m := &binaries.Manifest{
+		Packages: map[string]map[string]map[string]binaries.Entry{Package: {"22.23.3": release, "24.22.0": release}},
+		Lines: map[string]map[string]binaries.LineInfo{Package: {
+			"22": {LTS: true, Codename: "Jod", Support: "2025-10-21", EOL: "2027-04-30"},
+		}},
+	}
+	lines := Lines(m)
+	if len(lines) != 2 {
+		t.Fatalf("lines %+v", lines)
+	}
+	byMajor := map[string]Line{}
+	for _, l := range lines {
+		byMajor[l.Major] = l
+	}
+	if got := byMajor["22"]; got.Codename != "Jod" || got.Support != "2025-10-21" || got.EOL != "2027-04-30" || !got.LTS {
+		t.Errorf("22 lifecycle: got %+v", got)
+	}
+	if got := byMajor["24"]; got.Codename != "" || got.EOL != "" {
+		t.Errorf("24 has no lines entry but carries lifecycle data: %+v", got)
+	}
+}

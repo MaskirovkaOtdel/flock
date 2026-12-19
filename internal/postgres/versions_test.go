@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"flock/internal/binaries"
 	"flock/internal/binaries/binariestest"
 )
 
@@ -88,6 +89,28 @@ func major(t *testing.T, v Versions, m string) MajorVersion {
 		t.Fatalf("major %s missing", m)
 	}
 	return got
+}
+
+func TestVersionsLifecycleComesFromTheManifest(t *testing.T) {
+	m, _, srv := newTestManager(t)
+	ctx := context.Background()
+	pkg := pgPackage(t)
+	srv.Publish(Package, "17.6", 1, pkg, nil)
+	srv.Publish(Package, "18.6", 1, pkg, nil)
+	// The manifest's word on 18 replaces the built-in table's; 17 has no entry and falls back.
+	srv.SetLines(Package, map[string]binaries.LineInfo{
+		"18": {EOL: "2031-01-01", Support: "2030-01-01"},
+	})
+	if err := m.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	v := m.Versions()
+	if got := major(t, v, "18"); got.EOL != "2031-01-01" || got.Support != "2030-01-01" {
+		t.Errorf("18 from the manifest: got %+v", got)
+	}
+	if got := major(t, v, "17"); got.EOL != EndOfLife["17"] || got.Support != "" {
+		t.Errorf("17 from the built-in table: got %+v", got)
+	}
 }
 
 func TestManagerLifecycle(t *testing.T) {

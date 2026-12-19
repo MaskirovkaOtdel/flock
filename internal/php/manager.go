@@ -60,7 +60,9 @@ type Release struct {
 	Update     bool   `json:"update"`    // Latest (or a newer build of it) can be installed
 	Size       int64  `json:"size"`      // download size of Latest (with the extension pack)
 	Prerelease bool   `json:"prerelease"`
-	Yanked     string `json:"yanked"` // why the installed build was withdrawn, "" when it wasn't
+	Yanked     string `json:"yanked"`  // why the installed build was withdrawn, "" when it wasn't
+	Support    string `json:"support"` // end of active support from the manifest's lines, "" when it has none
+	EOL        string `json:"eol"`     // end of security fixes from the manifest's lines, "" when it has none
 	Job        *Job   `json:"job"`
 }
 
@@ -216,6 +218,9 @@ func release(manifest *binaries.Manifest, platform, version string) (binaries.En
 
 func describe(manifest *binaries.Manifest, platform, root, minor string) Release {
 	r := Release{Minor: minor, Status: "available"}
+	if info, ok := manifest.Line(Package, minor); ok {
+		r.Support, r.EOL = info.Support, info.EOL
+	}
 	o, ok := latest(manifest, platform, minor)
 	if ok {
 		r.Latest, r.Size, r.Prerelease = o.version.Version, o.version.Size, o.version.Prerelease
