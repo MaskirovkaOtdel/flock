@@ -15,6 +15,7 @@ import (
 	"flock/internal/api"
 	"flock/internal/config"
 	"flock/internal/ports"
+	"flock/internal/project"
 	"flock/internal/rust"
 	"flock/internal/sitetype"
 	"flock/internal/supervisor"
@@ -115,7 +116,7 @@ func (d *daemon) devPort(site string, taken map[int]bool) int {
 // with. A Node.js site's runs on the Node.js version the site uses (node): the shims on PATH pick
 // it. Its whole tree is stopped with it: npm's child holds the port. origin is the URL the site is
 // served at.
-func (d *daemon) devSpec(cfg *config.Config, site config.Site, dev sitetype.DevServer, port int, node, origin string) (supervisor.Spec, string) {
+func (d *daemon) devSpec(cfg *config.Config, site config.Site, dev sitetype.DevServer, port int, node, origin string, siteEnv map[string]string) (supervisor.Spec, string) {
 	d.mu.Lock()
 	restart := d.restarts[site.Name]
 	d.mu.Unlock()
@@ -127,6 +128,9 @@ func (d *daemon) devSpec(cfg *config.Config, site config.Site, dev sitetype.DevS
 	// Only the site's own domain (and its subdomains) for Vite's allowed hosts: Vite before 8 takes
 	// the variable as one name, so a list would match none. An alias needs server.allowedHosts.
 	env := append(d.commandEnv([]string{cfg.Domain(site)}, upstream), command.Env...)
+	// The site's own variables (flock.yml's `env:`), ahead of Flock's markers below, which a
+	// site's file must not be able to override.
+	env = append(env, project.EnvList(siteEnv)...)
 	// The version the shims pick, so a new one makes a new spec and restarts the server.
 	env = append(env, "FLOCK_NODE="+node)
 	if restart > 0 {
@@ -158,10 +162,10 @@ type devReload struct {
 // server is kept running when it is awake, and status is filled in. It gives the site as the web
 // server proxies it and as a share serves it. origin is the URL the site is served at; node the
 // Node.js version it uses. reloadMu is held.
-func (d *daemon) devSite(cfg *config.Config, site config.Site, dev sitetype.DevServer, node, origin string, devs *devReload, status *api.SiteStatus) (web.Site, shareable) {
+func (d *daemon) devSite(cfg *config.Config, site config.Site, dev sitetype.DevServer, node, origin string, siteEnv map[string]string, devs *devReload, status *api.SiteStatus) (web.Site, shareable) {
 	port := d.devPort(site.Name, devs.taken)
 	devs.taken[port] = true
-	spec, command := d.devSpec(cfg, site, dev, port, node, origin)
+	spec, command := d.devSpec(cfg, site, dev, port, node, origin, siteEnv)
 	run := sitetype.Run{Name: site.Name, Dir: site.Path, Port: port, Origin: origin}
 	devs.specs[site.Name], devs.ports[site.Name], devs.types[site.Name] = spec, port, dev
 	// A PHP site's settings don't apply.

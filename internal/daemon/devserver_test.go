@@ -500,16 +500,33 @@ func TestNextJSListensOnLoopbackAndANewNodeVersionRestarts(t *testing.T) {
 	cfg := config.Default()
 	site := config.Site{Name: "web", Path: dir, Type: config.TypeNode}
 	dev, _ := sitetype.Dev(site.Kind())
-	spec, _ := d.devSpec(cfg, site, dev, 22001, "22", "http://web.test")
+	spec, _ := d.devSpec(cfg, site, dev, 22001, "22", "http://web.test", nil)
 	if !strings.HasSuffix(spec.Shell, "--port 22001 --hostname 127.0.0.1") {
 		t.Errorf("next dev isn't bound to loopback: %q", spec.Shell)
 	}
-	if other, _ := d.devSpec(cfg, site, dev, 22001, "24", "http://web.test"); reflect.DeepEqual(spec.Env, other.Env) {
+	if other, _ := d.devSpec(cfg, site, dev, 22001, "24", "http://web.test", nil); reflect.DeepEqual(spec.Env, other.Env) {
 		t.Error("another Node.js version gives the same spec, so the server wouldn't restart")
 	}
 	// Only the site's own domain: Vite before 8 takes the variable as one name.
 	if !slices.Contains(spec.Env, "__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=.web.test") {
 		t.Errorf("env: %v", spec.Env)
+	}
+}
+
+func TestDevSpecCarriesTheSitesOwnEnv(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "package.json"), `{"scripts": {"dev": "next dev"}}`)
+	d := &daemon{root: t.TempDir(), restarts: map[string]int{}}
+	cfg := config.Default()
+	site := config.Site{Name: "web", Path: dir, Type: config.TypeNode}
+	dev, _ := sitetype.Dev(site.Kind())
+	spec, _ := d.devSpec(cfg, site, dev, 22001, "22", "http://web.test", map[string]string{"TYPO3_CONTEXT": "Development/Local", "FLOCK_NODE": "0"})
+	if !slices.Contains(spec.Env, "TYPO3_CONTEXT=Development/Local") {
+		t.Errorf("the site's env isn't in the spec: %v", spec.Env)
+	}
+	// Flock's own markers come after the site's variables, so a site can't override them.
+	if got := spec.Env[len(spec.Env)-1]; !strings.HasPrefix(got, "FLOCK_NODE=") || got == "FLOCK_NODE=0" {
+		t.Errorf("FLOCK_NODE isn't Flock's own last word: %v", spec.Env)
 	}
 }
 

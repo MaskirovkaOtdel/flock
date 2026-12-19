@@ -205,6 +205,20 @@ respond @cors_preflight 204
 
 Site options such as `tls` and `handle_errors` aren't supported, and neither is `import`. If Flock can't use the file, it serves the site without it and says why in its warnings. The directives only apply to the site on your machine, so keep the production CORS setup in the app or the production web server.
 
+## Environment variables
+
+A project can set the environment variables its site runs with, under `env:` in `flock.yml`:
+
+```yaml
+env:
+  TYPO3_CONTEXT: Development/Local
+  INSTANCE: local
+```
+
+They reach everything Flock runs for the site: for a PHP site they are sent to PHP with every request (where they win over the project's `.env`, like the variables of a [share](sharing.md)), and the site's FrankenPHP, Reverb and dev server processes run with them in their environment. A git worktree of the site gets the variables of the files that apply to it, like its other project settings.
+
+`flock.yml` is committed, so it is the wrong place for a secret: a key or a password belongs in `flock.local.yml` next to it, which stays out of git. Values there replace the committed ones name by name, and the ones it doesn't name stay. If the section can't be read (a name that can't be an environment variable, say), Flock serves the site without the variables and says why in its warnings.
+
 ## Listing sites
 
 :::app

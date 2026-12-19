@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -36,6 +37,9 @@ type Site struct {
 	// the site. They are not included in the HTTP-to-HTTPS redirect or Flock's unlinked page.
 	Handlers string
 	FPM      []string // FastCGI upstreams: "unix/<socket>" (PHP-FPM) or "127.0.0.1:<port>" (php-cgi workers)
+	// Env are the site's own environment variables (flock.yml's `env:`), passed to PHP as FastCGI
+	// variables with every request, where they win over the project's .env.
+	Env map[string]string
 	// DebugFPM are the upstreams of the pool that loads Xdebug. Requests that ask for Xdebug go
 	// there, and with Debugging (the project has breakpoints) every request does.
 	DebugFPM  []string
@@ -315,7 +319,7 @@ func root(s Site, indent string) string {
 }
 
 func dispatch(s Site, indent string) string {
-	serve := func(indent string) string { return php(s.FPM, indent) }
+	serve := func(indent string) string { return php(s, s.FPM, indent) }
 	if s.Proxy != "" {
 		serve = func(indent string) string { return proxy(s.Proxy, indent) }
 	}
@@ -326,10 +330,10 @@ func dispatch(s Site, indent string) string {
 	case len(s.DebugFPM) == 0:
 		return serve(indent)
 	case s.Debugging:
-		return php(s.DebugFPM, indent)
+		return php(s, s.DebugFPM, indent)
 	}
 	return fmt.Sprintf("%[1]s@xdebug expression `%[2]s`\n%[1]shandle @xdebug {\n%[3]s%[1]s}\n%[1]shandle {\n%[4]s%[1]s}\n",
-		indent, xdebugRequest, php(s.DebugFPM, indent+"\t"), serve(indent+"\t"))
+		indent, xdebugRequest, php(s, s.DebugFPM, indent+"\t"), serve(indent+"\t"))
 }
 
 func handlers(caddy, indent string) string {
@@ -407,19 +411,32 @@ func proxy(upstream, indent string) string {
 	return fmt.Sprintf("%sreverse_proxy %s\n", indent, quote(upstream))
 }
 
-// php sends PHP requests to upstreams and serves everything else as static files.
-func php(upstreams []string, indent string) string {
+// php sends PHP requests to upstreams and serves everything else as static files. The site's
+// environment variables go with every request as FastCGI variables (the block form, like a
+// share's), in name order so the file is steady.
+func php(s Site, upstreams []string, indent string) string {
 	quoted := make([]string, len(upstreams))
 	for i, u := range upstreams {
 		quoted[i] = quote(u)
 	}
+	var inner strings.Builder
+	keys := make([]string, 0, len(s.Env))
+	for k := range s.Env {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		fmt.Fprintf(&inner, "%s\tenv %s %s\n", indent, k, quote(s.Env[k]))
+	}
 	// php-cgi workers (Windows) serve one request at a time: send each request to the least busy
 	// one and wait briefly for a free worker instead of failing.
-	balance := ""
 	if len(upstreams) > 1 {
-		balance = fmt.Sprintf(" {\n%[1]s\tlb_policy least_conn\n%[1]s\tlb_try_duration 30s\n%[1]s}", indent)
+		fmt.Fprintf(&inner, "%s\tlb_policy least_conn\n%s\tlb_try_duration 30s\n", indent, indent)
 	}
-	return fmt.Sprintf("%[1]sphp_fastcgi %[2]s%[3]s\n%[1]sfile_server\n", indent, strings.Join(quoted, " "), balance)
+	if inner.Len() == 0 {
+		return fmt.Sprintf("%sphp_fastcgi %s\n%sfile_server\n", indent, strings.Join(quoted, " "), indent)
+	}
+	return fmt.Sprintf("%sphp_fastcgi %s {\n%s%s}\n%sfile_server\n", indent, strings.Join(quoted, " "), inner.String(), indent, indent)
 }
 
 func addresses(scheme string, hosts []string, cfg Config) string {

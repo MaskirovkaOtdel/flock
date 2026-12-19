@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -741,11 +742,22 @@ func (d *daemon) reload() error {
 			status.Domains = append(status.Domains, sd)
 		}
 
+		// The site's own environment variables (flock.yml's `env:`): a section that doesn't
+		// parse is a warning, not a reason to stop serving the site.
+		siteEnv, err := project.EnvFor(find, site)
+		if err != nil {
+			warnings = append(warnings, err.Error())
+			siteEnv = nil
+		}
+		// The environment of the processes Flock runs for this site: Flock's own variables for
+		// every site, then the site's.
+		procEnv := append(slices.Clone(extraEnv), project.EnvList(siteEnv)...)
+
 		status.Type, status.TypeName = site.Kind(), config.TypeName(site.Kind())
 		if dev, ok := sitetype.Dev(site.Kind()); ok {
 			// Served by its dev server, which the first request starts (see wakeDev).
 			origin := scheme + "://" + domain + portSuffix(scheme, cfg)
-			ws, sh := d.devSite(cfg, site, dev, nodeVersion.Version, origin, &devs, &status)
+			ws, sh := d.devSite(cfg, site, dev, nodeVersion.Version, origin, siteEnv, &devs, &status)
 			ws.Domain, ws.Aliases = domain, aliases
 			if site.Secured {
 				if ws.CertFile, ws.KeyFile, err = ca.SiteCert(domain); err != nil {
@@ -799,12 +811,12 @@ func (d *daemon) reload() error {
 			continue
 		}
 
-		ws := web.Site{Name: site.Name, Domain: domain, Aliases: aliases, Root: root.Dir}
+		ws := web.Site{Name: site.Name, Domain: domain, Aliases: aliases, Root: root.Dir, Env: siteEnv}
 		if cfg.Xdebug {
 			ws.DebugFPM = debugPool(version)
 		}
 		if site.FrankenPHP() {
-			fp := d.frankenPHPSite(cfg, site, version, ws.Root, extraEnv)
+			fp := d.frankenPHPSite(cfg, site, version, ws.Root, procEnv)
 			status.FrankenPHP = &fp.status
 			if fp.spec != nil {
 				restarted := d.procs.Ensure(*fp.spec)
@@ -829,7 +841,7 @@ func (d *daemon) reload() error {
 			}
 		}
 		if site.Reverb {
-			spec, rs := d.reverbSite(cfg, site, version, scheme, extraEnv)
+			spec, rs := d.reverbSite(cfg, site, version, scheme, procEnv)
 			if spec != nil {
 				restarted := d.procs.Ensure(*spec)
 				keep[spec.Name] = true

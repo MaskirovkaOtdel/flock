@@ -52,6 +52,25 @@ func TestCaddyfileRoutesSitesAndSubdomains(t *testing.T) {
 	}
 }
 
+func TestCaddyfilePassesASitesEnvToPHP(t *testing.T) {
+	cfg := testConfig()
+	cfg.Sites[0].Env = map[string]string{"TYPO3_CONTEXT": "Development/Local", "APP_NAME": "my app"}
+	cf := Caddyfile(cfg)
+
+	// The site's variables are in its php_fastcgi block, in name order; the other sites'
+	// blocks stay in the one-line form.
+	block := "php_fastcgi \"unix//run/php85.sock\" {\n\t\tenv APP_NAME \"my app\"\n\t\tenv TYPO3_CONTEXT \"Development/Local\"\n\t}\n"
+	if !strings.Contains(cf, block) {
+		t.Errorf("missing the env block %q in:\n%s", block, cf)
+	}
+	if !strings.Contains(cf, `php_fastcgi "unix//run/php84.sock"`) {
+		t.Errorf("a site without env changed form in:\n%s", cf)
+	}
+	if _, _, err := caddyconfig.GetAdapter("caddyfile").Adapt([]byte(cf), nil); err != nil {
+		t.Fatalf("the file doesn't adapt: %v\n%s", err, cf)
+	}
+}
+
 func TestCaddyfileRunsSiteHandlersInOrderBeforePHP(t *testing.T) {
 	cfg := testConfig()
 	cfg.Sites[1].DebugFPM = []string{"unix//run/php84-xdebug.sock"}
