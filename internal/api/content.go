@@ -16,6 +16,7 @@ import (
 	"flock/internal/dumps"
 	"flock/internal/laravellog"
 	"flock/internal/mail"
+	"flock/internal/supervisor"
 )
 
 func mailDir(b Backend) string { return filepath.Join(b.Root(), "mail") }
@@ -227,7 +228,7 @@ func registerLogs(mux *http.ServeMux, b Backend) {
 		if !validLog(w, name) {
 			return
 		}
-		if err := os.Truncate(filepath.Join(logDir(), name+".log"), 0); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := supervisor.ClearLog(filepath.Join(logDir(), name+".log")); err != nil {
 			writeError(w, http.StatusInternalServerError, err)
 			return
 		}

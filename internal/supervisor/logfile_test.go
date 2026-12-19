@@ -212,6 +212,18 @@ func TestWatchLogRotatesOnStopWithOpenWriter(t *testing.T) {
 	}
 }
 
+func TestWatchLogRotatesOversizedLogOnStartup(t *testing.T) {
+	shrinkLogs(t, 10, time.Hour, time.Hour)
+	path := filepath.Join(t.TempDir(), "svc.log")
+	appendTo(t, path, "oversized log")
+	stop := watchLog(path, false)
+	defer stop()
+	waitForLog(t, func() bool {
+		info, err := os.Stat(path)
+		return err == nil && info.Size() == 0 && len(rotatedFiles(t, path)) == 1
+	})
+}
+
 func TestCleanupReportsReadFailure(t *testing.T) {
 	var output bytes.Buffer
 	previous := log.Writer()

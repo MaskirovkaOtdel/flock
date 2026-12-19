@@ -6,12 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
-// The bounds of a Flock-managed log file (the maintainer's spec on issue #285): a log is
-// rotated when it reaches maxLogSize, and rotated files are deleted once they are older than
-// logRetention. They are variables so tests can shrink them.
+// Flock checks logs against the rotation threshold at startup, shutdown, and each interval.
+// A log can exceed the threshold between checks or if rotation fails. Rotated files are
+// deleted after logRetention while the watcher runs. Tests can shrink these values.
 var (
 	maxLogSize = int64(100 << 20) // 100 MB
 	// logRetention is how long rotated log files are kept.
@@ -21,6 +22,8 @@ var (
 )
 
 const rotatedLogTimeFormat = "20060102-150405.000000000"
+
+var logRotationMu sync.Mutex
 
 func openLog(path string) (io.WriteCloser, error) {
 	if path == "" {
@@ -36,7 +39,7 @@ type nopCloser struct{ io.Writer }
 
 func (nopCloser) Close() error { return nil }
 
-// watchLog keeps the log at path bounded while a process writes to it: every
+// watchLog checks the log at path while a process writes to it: every
 // logCheckInterval the file is rotated (copied aside and truncated in place, the logrotate
 // copytruncate the process writing through an append-mode handle tolerates) once it reaches
 // maxLogSize, and rotated files older than logRetention are deleted. A process that manages
@@ -54,6 +57,7 @@ func watchLog(path string, managed bool) (stop func()) {
 	go func() {
 		defer close(stopped)
 		deleteOutdatedLogs(path)
+		checkLog(path)
 		tick := time.NewTicker(logCheckInterval)
 		defer tick.Stop()
 		for {
@@ -92,6 +96,8 @@ func checkLog(path string) {
 // copytruncate trade-off, and the alternative (renaming) would leave the process writing to
 // the renamed file forever.
 func rotateLogFile(path string) error {
+	logRotationMu.Lock()
+	defer logRotationMu.Unlock()
 	in, err := os.Open(path)
 	if err != nil {
 		return err
@@ -118,6 +124,41 @@ func rotateLogFile(path string) error {
 	return nil
 }
 
+func isRotatedLog(name, prefix string) bool {
+	if !strings.HasPrefix(name, prefix) {
+		return false
+	}
+	suffix := strings.TrimPrefix(name, prefix)
+	stamp, err := time.Parse(rotatedLogTimeFormat, suffix)
+	return err == nil && stamp.Format(rotatedLogTimeFormat) == suffix
+}
+
+// ClearLog empties the active log and removes its rotated copies.
+func ClearLog(path string) error {
+	logRotationMu.Lock()
+	defer logRotationMu.Unlock()
+
+	if err := os.Truncate(path, 0); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	prefix := filepath.Base(path) + "."
+	for _, entry := range entries {
+		if !entry.IsDir() && isRotatedLog(entry.Name(), prefix) {
+			if err := os.Remove(filepath.Join(filepath.Dir(path), entry.Name())); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // deleteOutdatedLogs removes the rotated copies of the log at path (path.<timestamp>) whose
 // modification time is older than logRetention. The log file itself is never removed.
 func deleteOutdatedLogs(path string) {
@@ -129,12 +170,7 @@ func deleteOutdatedLogs(path string) {
 	prefix := filepath.Base(path) + "."
 	cutoff := time.Now().Add(-logRetention)
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasPrefix(e.Name(), prefix) {
-			continue
-		}
-		suffix := strings.TrimPrefix(e.Name(), prefix)
-		stamp, err := time.Parse(rotatedLogTimeFormat, suffix)
-		if err != nil || stamp.Format(rotatedLogTimeFormat) != suffix {
+		if e.IsDir() || !isRotatedLog(e.Name(), prefix) {
 			continue
 		}
 		info, err := e.Info()

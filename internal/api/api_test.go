@@ -795,12 +795,25 @@ func TestClearingAServiceLog(t *testing.T) {
 	if err := os.WriteFile(log, []byte("ready on :3000\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	archive := log + ".20000101-000000.000000000"
+	unrelated := log + ".backup"
+	for _, path := range []string{archive, unrelated} {
+		if err := os.WriteFile(path, []byte("old output"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	if resp, _ := call(t, "DELETE", srv.URL+"/v1/logs/services/proxy-app", "", ""); resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("clear: %d", resp.StatusCode)
 	}
 	if data, _ := os.ReadFile(log); len(data) != 0 {
 		t.Fatalf("not cleared: %q", data)
+	}
+	if _, err := os.Stat(archive); !os.IsNotExist(err) {
+		t.Fatalf("archive not removed: %v", err)
+	}
+	if _, err := os.Stat(unrelated); err != nil {
+		t.Fatalf("unrelated file removed: %v", err)
 	}
 	// A log that doesn't exist is empty already.
 	if resp, _ := call(t, "DELETE", srv.URL+"/v1/logs/services/proxy-gone", "", ""); resp.StatusCode != http.StatusNoContent {
