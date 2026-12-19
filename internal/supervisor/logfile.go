@@ -2,6 +2,7 @@ package supervisor
 
 import (
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,6 +19,8 @@ var (
 	// logCheckInterval is how often a running process's log is checked against maxLogSize.
 	logCheckInterval = time.Minute
 )
+
+const rotatedLogTimeFormat = "20060102-150405.000000000"
 
 func openLog(path string) (io.WriteCloser, error) {
 	if path == "" {
@@ -47,22 +50,40 @@ func watchLog(path string, managed bool) (stop func()) {
 		return func() {}
 	}
 	done := make(chan struct{})
+	stopped := make(chan struct{})
 	go func() {
+		defer close(stopped)
 		deleteOutdatedLogs(path)
 		tick := time.NewTicker(logCheckInterval)
 		defer tick.Stop()
 		for {
 			select {
 			case <-done:
+				checkLog(path)
 				return
 			case <-tick.C:
-				if info, err := os.Stat(path); err == nil && info.Size() >= maxLogSize {
-					_ = rotateLogFile(path)
-				}
+				checkLog(path)
+				deleteOutdatedLogs(path)
 			}
 		}
 	}()
-	return func() { close(done) }
+	return func() {
+		close(done)
+		<-stopped
+	}
+}
+
+func checkLog(path string) {
+	info, err := os.Stat(path)
+	if os.IsNotExist(err) {
+		return
+	}
+	if err == nil && info.Size() >= maxLogSize {
+		err = rotateLogFile(path)
+	}
+	if err != nil {
+		log.Printf("supervisor: check log %q: %v", path, err)
+	}
 }
 
 // rotateLogFile copies the log at path to a timestamped rotated file and truncates the log in
@@ -76,7 +97,7 @@ func rotateLogFile(path string) error {
 		return err
 	}
 	defer in.Close()
-	rotated := path + "." + time.Now().Format("20060102-150405.000000000")
+	rotated := path + "." + time.Now().Format(rotatedLogTimeFormat)
 	out, err := os.OpenFile(rotated, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
@@ -94,7 +115,6 @@ func rotateLogFile(path string) error {
 	if err := os.Truncate(path, 0); err != nil {
 		return err
 	}
-	deleteOutdatedLogs(path)
 	return nil
 }
 
@@ -103,6 +123,7 @@ func rotateLogFile(path string) error {
 func deleteOutdatedLogs(path string) {
 	entries, err := os.ReadDir(filepath.Dir(path))
 	if err != nil {
+		log.Printf("supervisor: read rotated logs for %q: %v", path, err)
 		return
 	}
 	prefix := filepath.Base(path) + "."
@@ -111,8 +132,17 @@ func deleteOutdatedLogs(path string) {
 		if e.IsDir() || !strings.HasPrefix(e.Name(), prefix) {
 			continue
 		}
-		if info, err := e.Info(); err == nil && info.ModTime().Before(cutoff) {
-			_ = os.Remove(filepath.Join(filepath.Dir(path), e.Name()))
+		suffix := strings.TrimPrefix(e.Name(), prefix)
+		stamp, err := time.Parse(rotatedLogTimeFormat, suffix)
+		if err != nil || stamp.Format(rotatedLogTimeFormat) != suffix {
+			continue
+		}
+		info, err := e.Info()
+		if err == nil && info.ModTime().Before(cutoff) {
+			err = os.Remove(filepath.Join(filepath.Dir(path), e.Name()))
+		}
+		if err != nil && !os.IsNotExist(err) {
+			log.Printf("supervisor: clean rotated log %q: %v", filepath.Join(filepath.Dir(path), e.Name()), err)
 		}
 	}
 }
