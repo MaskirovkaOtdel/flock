@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -33,6 +34,71 @@ func TestMissingVersionsAreTypedErrors(t *testing.T) {
 	var nodeErr *node.NotInstalledError
 	if !errors.As(err, &nodeErr) || nodeErr.Spec != s.cfg.DefaultNode {
 		t.Fatalf("missing Node: got %v", err)
+	}
+}
+
+// A piped (non-interactive) shim call whose project pins a Node.js version that is not
+// installed must install it instead of failing on every call (#14: MCP hooks run piped).
+// Interactive callers keep the prompt-first offerInstall path, and other missing
+// versions are not installed unattended.
+func TestMissingNodeIsInstalledForNonInteractiveShimCalls(t *testing.T) {
+	root := t.TempDir()
+	cfg := withDefaults()
+	cfg.DefaultNode = "24" // the first run's newest LTS; the project below pins 22
+	s := &state{root: root, cfg: cfg}
+
+	project := t.TempDir()
+	if err := os.WriteFile(filepath.Join(project, ".nvmrc"), []byte("22\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Fail-before: with nothing installed, resolving the pinned 22 fails typed.
+	_, _, _, err := resolveTool(s, project, "node", nil)
+	var nodeErr *node.NotInstalledError
+	if !errors.As(err, &nodeErr) || nodeErr.Spec != "22" {
+		t.Fatalf("missing pinned Node: got %v", err)
+	}
+
+	// Fake the install boundary: record the spec and lay down an installed 22.x,
+	// the way installNode would, without downloading anything.
+	var installedSpec string
+	beforeInstall, beforeInteractive := installNodeVersion, shimInteractive
+	t.Cleanup(func() { installNodeVersion, shimInteractive = beforeInstall, beforeInteractive })
+	installNodeVersion = func(_ context.Context, s *state, spec string, _ io.Writer) error {
+		installedSpec = spec
+		bin := filepath.Join(node.VersionDir(s.root, "22.14.0"), "bin")
+		if err := os.MkdirAll(bin, 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(bin, "node"), nil, 0o755)
+	}
+
+	// Piped: installs the pinned version, and the shim resolves afterwards.
+	shimInteractive = func() bool { return false }
+	installed, installErr := installMissingNode(context.Background(), s, err)
+	if installErr != nil || !installed || installedSpec != "22" {
+		t.Fatalf("piped call: installed=%v spec=%q err=%v", installed, installedSpec, installErr)
+	}
+	wantBin, _ := node.BinDir(root, "22.14.0")
+	wantPath := filepath.Join(wantBin, "node")
+	if runtime.GOOS == "windows" {
+		wantPath += ".exe"
+	}
+	if path, _, _, err := resolveTool(s, project, "node", nil); err != nil || path != wantPath {
+		t.Fatalf("after install the shim must resolve: %q (want %q) %v", path, wantPath, err)
+	}
+
+	// Interactive: no unattended install; the prompt path decides instead.
+	installedSpec = ""
+	shimInteractive = func() bool { return true }
+	if installed, installErr := installMissingNode(context.Background(), s, &node.NotInstalledError{Spec: "20"}); installed || installErr != nil || installedSpec != "" {
+		t.Fatalf("interactive call must not install unattended: %v %q %v", installed, installedSpec, installErr)
+	}
+
+	// Node only: a missing PHP version is not installed unattended.
+	shimInteractive = func() bool { return false }
+	if installed, installErr := installMissingNode(context.Background(), s, &phpMissingError{minor: "8.5"}); installed || installErr != nil || installedSpec != "" {
+		t.Fatalf("missing PHP must not install unattended: %v %q %v", installed, installedSpec, installErr)
 	}
 }
 

@@ -147,6 +147,33 @@ func interactive() bool {
 	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd()))
 }
 
+// shimInteractive is interactive for the shim paths in exec.go; a variable so tests can
+// drive the interactive and piped paths.
+var shimInteractive = interactive
+
+// installNodeVersion is the Node.js install installMissingNode performs; a variable so
+// tests can fake the download boundary.
+var installNodeVersion = installNode
+
+// installMissingNode installs, without asking, the Node.js version a shim found missing
+// (err) when nobody is at the terminal to answer offerInstall's prompt. A project pin is
+// the user's own explicit requirement, and piped callers (AI client hooks, IDE tasks,
+// scripts) would otherwise fail with NotInstalledError on every call, forever (#14).
+// Interactive callers are left to offerInstall's prompt, and the scope is Node only:
+// other missing versions keep their existing behaviour. It reports whether it installed.
+func installMissingNode(ctx context.Context, s *state, err error) (bool, error) {
+	var nodeErr *node.NotInstalledError
+	if !errors.As(err, &nodeErr) {
+		return false, nil
+	}
+	if shimInteractive() {
+		return false, nil
+	}
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
+	defer stop()
+	return true, installNodeVersion(ctx, s, nodeErr.Spec, os.Stderr)
+}
+
 // confirm asks a yes/no question on stderr (keeping stdout clean); Enter picks the default.
 func confirm(question string, defaultYes bool) bool {
 	choices := "[y/N]"

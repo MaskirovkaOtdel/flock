@@ -66,6 +66,13 @@ func newExecCommand() *cobra.Command {
 			} else if installed {
 				path, argv, env, err = resolveTool(s, cwd, args[0], args[1:])
 			}
+			// A missing pinned Node version with nobody at the terminal (hooks, IDE tasks, scripts):
+			// install it without asking, then run the command after all (#14).
+			if installed, installErr := installMissingNode(cmd.Context(), s, err); installErr != nil {
+				return installErr
+			} else if installed {
+				path, argv, env, err = resolveTool(s, cwd, args[0], args[1:])
+			}
 			// A missing PHP or Node version (on Windows also Redis or the PostgreSQL client tools): offer
 			// to install it, then run the command after all.
 			if err != nil && interactive() {
