@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha1"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -171,9 +173,15 @@ func serveWordPress(t *testing.T, broken bool) {
 		"index.php":            "<?php // wp",
 		"wp-config-sample.php": "<?php\ndefine( 'DB_NAME', 'database_name_here' );\ndefine( 'DB_USER', 'username_here' );\ndefine( 'DB_PASSWORD', 'password_here' );\ndefine( 'DB_HOST', 'localhost' );\n",
 	})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	sum := sha1.Sum(archiveBytes)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if broken {
 			http.Error(w, "unavailable", http.StatusBadGateway)
+			return
+		}
+		// Like wordpress.org, the archive's SHA-1 is served beside it.
+		if strings.HasSuffix(r.URL.Path, ".sha1") {
+			_, _ = w.Write([]byte(hex.EncodeToString(sum[:])))
 			return
 		}
 		_, _ = w.Write(archiveBytes)

@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha1"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -281,7 +283,15 @@ func serveWordPress(t *testing.T) {
 	if err := gz.Close(); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(buf.Bytes()) }))
+	sum := sha1.Sum(buf.Bytes())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Like wordpress.org, the archive's SHA-1 is served beside it.
+		if strings.HasSuffix(r.URL.Path, ".sha1") {
+			_, _ = w.Write([]byte(hex.EncodeToString(sum[:])))
+			return
+		}
+		_, _ = w.Write(buf.Bytes())
+	}))
 	t.Cleanup(srv.Close)
 	old := WordPressURL
 	WordPressURL = srv.URL + "/latest.tar.gz"

@@ -1,12 +1,15 @@
-// Package download fetches pinned archives for the installers, verifying their SHA-256.
+// Package download fetches pinned archives for the installers, verifying their checksums
+// (SHA-256, or SHA-1 where that is all the publisher offers).
 package download
 
 import (
 	"context"
+	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"net/http"
 	"os"
@@ -19,6 +22,16 @@ import (
 // complete and verified. progress, when set, is called about twice a second with the bytes so far
 // and the total (-1 when unknown). Large files get no overall timeout, only ctx's.
 func File(ctx context.Context, client *http.Client, url, dest, sha string, progress func(done, total int64)) error {
+	return file(ctx, client, url, dest, sha, sha256.New(), progress)
+}
+
+// FileSHA1 is File with a hex SHA-1 checksum, for a publisher that offers nothing stronger:
+// wordpress.org serves a SHA-1 beside latest.tar.gz but no SHA-256.
+func FileSHA1(ctx context.Context, client *http.Client, url, dest, sha string, progress func(done, total int64)) error {
+	return file(ctx, client, url, dest, sha, sha1.New(), progress)
+}
+
+func file(ctx context.Context, client *http.Client, url, dest, sha string, hash hash.Hash, progress func(done, total int64)) error {
 	if client == nil {
 		client = http.DefaultClient
 	}
@@ -42,7 +55,6 @@ func File(ctx context.Context, client *http.Client, url, dest, sha string, progr
 	}
 	defer os.Remove(tmp)
 
-	hash := sha256.New()
 	var done int64
 	last := time.Time{}
 	buf := make([]byte, 256<<10)

@@ -3,9 +3,11 @@ package apps
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha1"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -100,13 +102,54 @@ func downloadAndExtract(ctx context.Context, client *http.Client, url, dir strin
 		return err
 	}
 
-	if err := download.File(ctx, client, url, file, "", nil); err != nil {
+	sha, err := publishedSHA1(ctx, client, url)
+	if err != nil {
+		return fmt.Errorf("%w: download template: %w", ErrDownload, err)
+	}
+	if err := download.FileSHA1(ctx, client, url, file, sha, nil); err != nil {
 		return fmt.Errorf("%w: download template: %w", ErrDownload, err)
 	}
 	if err := archive.Extract(file, dir); err != nil {
 		return fmt.Errorf("%w: %w", ErrDownload, err)
 	}
 	return nil
+}
+
+// publishedSHA1 fetches the SHA-1 wordpress.org publishes beside an archive (the archive's URL
+// with ".sha1" appended) and returns it. SHA-1 is the strongest checksum offered for
+// latest.tar.gz: the ".sha256" URL 404s and the version-check API names no archive checksum at
+// all. A missing or malformed one is an error - the archive is never downloaded unverified
+// instead.
+func publishedSHA1(ctx context.Context, client *http.Client, url string) (string, error) {
+	if client == nil {
+		client = http.DefaultClient
+	}
+	sumURL := url + ".sha1"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sumURL, nil)
+	if err != nil {
+		return "", err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("GET %s: %s", sumURL, resp.Status)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if err != nil {
+		return "", err
+	}
+	fields := strings.Fields(string(body))
+	if len(fields) == 0 {
+		return "", fmt.Errorf("GET %s: empty checksum", sumURL)
+	}
+	sum := fields[0]
+	if decoded, err := hex.DecodeString(sum); err != nil || len(decoded) != sha1.Size {
+		return "", fmt.Errorf("GET %s: malformed SHA-1 checksum %q", sumURL, sum)
+	}
+	return strings.ToLower(sum), nil
 }
 
 func archiveSuffix(name string) string {
