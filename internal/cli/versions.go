@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"flock/internal/config"
 	"flock/internal/node"
 	"flock/internal/php"
 )
@@ -39,7 +40,7 @@ func newPHPCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := s.commit(cmd.Context(), cmd.ErrOrStderr()); err != nil {
+			if err := s.commit(cmd.Context(), cmd.ErrOrStderr(), nil); err != nil {
 				return err
 			}
 			cmd.Printf("installed PHP %s\n", minor)
@@ -113,8 +114,10 @@ func newUseCommand() *cobra.Command {
 			if !slices.Contains(installed, args[0]) {
 				return &phpMissingError{minor: args[0]}
 			}
-			s.cfg.DefaultPHP = args[0]
-			if err := s.commit(cmd.Context(), cmd.ErrOrStderr()); err != nil {
+			if err := s.commit(cmd.Context(), cmd.ErrOrStderr(), func(cfg *config.Config) error {
+				cfg.DefaultPHP = args[0]
+				return nil
+			}); err != nil {
 				return err
 			}
 			cmd.Printf("default PHP is now %s\n", args[0])
@@ -170,8 +173,11 @@ func newNodeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			s.cfg.DefaultNode = args[0]
-			return s.cfg.Save(s.root)
+			_, err = config.Update(s.root, func(cfg *config.Config) error {
+				cfg.DefaultNode = args[0]
+				return nil
+			})
+			return err
 		},
 	}
 

@@ -91,13 +91,12 @@ first time a site needs it. php.ini is the regular PHP's (see ` + "`flock php li
 			case classic:
 				worker = ""
 			}
-			if err := s.cfg.SetServer(&site, config.ServerFrankenPHP, worker); err != nil {
-				return err
-			}
-			if err := s.cfg.Upsert(site); err != nil {
-				return err
-			}
-			if err := s.commit(cmd.Context(), cmd.ErrOrStderr()); err != nil {
+			if err := s.commit(cmd.Context(), cmd.ErrOrStderr(), func(cfg *config.Config) error {
+				if err := cfg.SetServer(&site, config.ServerFrankenPHP, worker); err != nil {
+					return err
+				}
+				return cfg.Upsert(site)
+			}); err != nil {
 				return err
 			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
@@ -121,13 +120,12 @@ first time a site needs it. php.ini is the regular PHP's (see ` + "`flock php li
 			if err != nil {
 				return err
 			}
-			if err := s.cfg.SetServer(&site, config.ServerFastCGI, site.Worker); err != nil {
-				return err
-			}
-			if err := s.cfg.Upsert(site); err != nil {
-				return err
-			}
-			if err := s.commit(cmd.Context(), cmd.ErrOrStderr()); err != nil {
+			if err := s.commit(cmd.Context(), cmd.ErrOrStderr(), func(cfg *config.Config) error {
+				if err := cfg.SetServer(&site, config.ServerFastCGI, site.Worker); err != nil {
+					return err
+				}
+				return cfg.Upsert(site)
+			}); err != nil {
 				return err
 			}
 			cmd.Printf("%s is served with %s\n", site.Name, fastCGIName())
@@ -196,7 +194,7 @@ first time a site needs it. php.ini is the regular PHP's (see ` + "`flock php li
 				if err != nil {
 					return err
 				}
-				if err := s.commit(cmd.Context(), cmd.ErrOrStderr()); err != nil {
+				if err := s.commit(cmd.Context(), cmd.ErrOrStderr(), nil); err != nil {
 					return err
 				}
 				cmd.Printf("installed FrankenPHP %s for PHP %s (%s)\n", info.Version, minor, info.PHP)

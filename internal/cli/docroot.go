@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"flock/internal/api"
+	"flock/internal/config"
 	"flock/internal/project"
 )
 
@@ -39,15 +40,14 @@ func newRootCommand() *cobra.Command {
 				return err
 			}
 
+			var change func(*config.Config) error
 			switch {
 			case reset && len(args) > 0:
 				return fmt.Errorf("give a folder or --reset, not both")
 			case reset:
 				site.Root = ""
 				if !site.Parked {
-					if err := s.cfg.Upsert(site); err != nil {
-						return err
-					}
+					change = func(cfg *config.Config) error { return cfg.Upsert(site) }
 				}
 			case len(args) > 0:
 				rel, err := project.RootFromPath(site.Path, args[0])
@@ -56,15 +56,13 @@ func newRootCommand() *cobra.Command {
 				}
 				// A site from a project folder becomes linked so its settings can be stored.
 				site.Root, site.Parked = rel, false
-				if err := s.cfg.Upsert(site); err != nil {
-					return err
-				}
+				change = func(cfg *config.Config) error { return cfg.Upsert(site) }
 			default:
 				printRoot(cmd, site.Name, site.Path, project.RootFor(&site))
 				return nil
 			}
 
-			if err := s.commit(cmd.Context(), cmd.ErrOrStderr()); err != nil {
+			if err := s.commit(cmd.Context(), cmd.ErrOrStderr(), change); err != nil {
 				return err
 			}
 			r := project.RootFor(&site)
@@ -158,15 +156,15 @@ func pinRoot(cmd *cobra.Command, siteName string, args []string) error {
 	}
 
 	var file string
+	var change func(*config.Config) error
 	if site != nil {
 		var lifted bool
 		if file, lifted, err = project.PinSiteRoot(site, rel); err != nil {
 			return err
 		}
 		if lifted {
-			if err := s.cfg.Upsert(*site); err != nil {
-				return err
-			}
+			stored := *site
+			change = func(cfg *config.Config) error { return cfg.Upsert(stored) }
 		}
 	} else {
 		if rel == "" {
@@ -176,7 +174,7 @@ func pinRoot(cmd *cobra.Command, siteName string, args []string) error {
 			return err
 		}
 	}
-	if err := s.commit(cmd.Context(), cmd.ErrOrStderr()); err != nil {
+	if err := s.commit(cmd.Context(), cmd.ErrOrStderr(), change); err != nil {
 		return err
 	}
 	cmd.Printf("pinned the document root %s in %s (commit it to share it)\n", rootLabel(pinnedValue(file, project.Root)), file)

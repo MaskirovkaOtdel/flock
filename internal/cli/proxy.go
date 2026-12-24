@@ -60,11 +60,9 @@ func newProxyCommand() *cobra.Command {
 			if err := applyCommandFlags(cmd, &p, command, dir, stopCommand); err != nil {
 				return err
 			}
-			if err := s.cfg.UpsertProxy(p); err != nil {
-				return err
-			}
-
-			if err := s.commit(cmd.Context(), cmd.ErrOrStderr()); err != nil {
+			if err := s.commit(cmd.Context(), cmd.ErrOrStderr(), func(cfg *config.Config) error {
+				return cfg.UpsertProxy(p)
+			}); err != nil {
 				return err
 			}
 			cmd.Printf("proxied %s → %s\n", proxyURL(s.cfg, p), upstream)
@@ -131,11 +129,12 @@ func newUnproxyCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if !s.cfg.RemoveProxy(args[0]) {
-				return fmt.Errorf("no proxy named %q", args[0])
-			}
-
-			if err := s.commit(cmd.Context(), cmd.ErrOrStderr()); err != nil {
+			if err := s.commit(cmd.Context(), cmd.ErrOrStderr(), func(cfg *config.Config) error {
+				if !cfg.RemoveProxy(args[0]) {
+					return fmt.Errorf("no proxy named %q", args[0])
+				}
+				return nil
+			}); err != nil {
 				return err
 			}
 			cmd.Printf("unproxied %s\n", args[0])

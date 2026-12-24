@@ -47,10 +47,17 @@ func (s *state) client() *api.Client {
 	return api.NewClient(paths.Socket(s.root))
 }
 
-// commit saves the config and asks a running daemon to apply it.
-func (s *state) commit(ctx context.Context, out io.Writer) error {
-	if err := s.cfg.Save(s.root); err != nil {
-		return err
+// commit applies change to the config and asks a running daemon to apply the result. The
+// change runs under config.Update's lock on the config as it stands now, so a command cannot
+// overwrite another command's edit with the state it loaded when it started (see
+// config.Update). A nil change saves nothing and only asks the daemon to reload.
+func (s *state) commit(ctx context.Context, out io.Writer, change func(*config.Config) error) error {
+	if change != nil {
+		cfg, err := config.Update(s.root, change)
+		if err != nil {
+			return err
+		}
+		s.cfg = cfg
 	}
 
 	status, err := s.client().Reload(ctx)

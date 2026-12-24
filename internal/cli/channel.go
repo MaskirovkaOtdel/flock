@@ -6,6 +6,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"flock/internal/binaries"
+	"flock/internal/config"
 )
 
 // newChannelCommand switches the channel of prebuilt packages. Hidden: the apps offer beta as a
@@ -41,16 +42,19 @@ func newChannelCommand() *cobra.Command {
 				cmd.Printf("already on the %s channel\n", ch)
 				return nil
 			}
-			s.cfg.Channel = string(ch)
+			channel := string(ch)
 			if ch == binaries.Stable {
-				s.cfg.Channel = ""
+				channel = ""
 			}
 			// Linux: Flock's own updates come from its package repository's suite. First, so a
 			// declined password prompt leaves the channel as it was.
 			if err := followChannel(cmd, ch); err != nil {
 				return err
 			}
-			if err := s.commit(cmd.Context(), cmd.OutOrStdout()); err != nil {
+			if err := s.commit(cmd.Context(), cmd.OutOrStdout(), func(cfg *config.Config) error {
+				cfg.Channel = channel
+				return nil
+			}); err != nil {
 				return err
 			}
 			cmd.Printf("switched to the %s channel\n", ch)

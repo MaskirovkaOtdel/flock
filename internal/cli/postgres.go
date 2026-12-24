@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"flock/internal/api"
+	"flock/internal/config"
 	"flock/internal/postgres"
 )
 
@@ -261,11 +262,18 @@ func (c *cliPGService) Active() (string, bool) {
 }
 
 func (c *cliPGService) Apply(version string, enable bool) error {
-	c.s.cfg.Services.Postgres = version
-	if enable {
-		c.s.cfg.Services.SetRunning("postgres", true)
+	cfg, err := config.Update(c.s.root, func(cfg *config.Config) error {
+		cfg.Services.Postgres = version
+		if enable {
+			cfg.Services.SetRunning("postgres", true)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
-	return c.s.cfg.Save(c.s.root)
+	c.s.cfg = cfg
+	return nil
 }
 
 func (c *cliPGService) Running() bool { return false }

@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"flock/internal/capture"
+	"flock/internal/config"
 	"flock/internal/dumps"
 	"flock/internal/envutil"
 	"flock/internal/php"
@@ -47,12 +48,12 @@ line with Xdebug.
 				return nil
 			}
 
-			setting, value := &s.cfg.Xdebug, args[0]
+			breakpoints, value := false, args[0]
 			if args[0] == "breakpoints" {
 				if len(args) < 2 {
 					return fmt.Errorf("expected `flock xdebug breakpoints on|off`")
 				}
-				setting, value = &s.cfg.XdebugBreakpoints, args[1]
+				breakpoints, value = true, args[1]
 			} else if len(args) > 1 {
 				return fmt.Errorf("unexpected %q", args[1])
 			}
@@ -60,8 +61,14 @@ line with Xdebug.
 				return fmt.Errorf("expected on or off, got %q", value)
 			}
 
-			*setting = value == "on"
-			if err := s.commit(cmd.Context(), cmd.ErrOrStderr()); err != nil {
+			if err := s.commit(cmd.Context(), cmd.ErrOrStderr(), func(cfg *config.Config) error {
+				if breakpoints {
+					cfg.XdebugBreakpoints = value == "on"
+				} else {
+					cfg.Xdebug = value == "on"
+				}
+				return nil
+			}); err != nil {
 				return err
 			}
 
@@ -173,8 +180,10 @@ other versions capture dumps only.
 				}
 				return dumps.Clear(s.root)
 			case args[0] == "page" && len(args) == 2 && (args[1] == "on" || args[1] == "off"):
-				s.cfg.DumpsInPage = args[1] == "on"
-				if err := s.commit(cmd.Context(), cmd.ErrOrStderr()); err != nil {
+				if err := s.commit(cmd.Context(), cmd.ErrOrStderr(), func(cfg *config.Config) error {
+					cfg.DumpsInPage = args[1] == "on"
+					return nil
+				}); err != nil {
 					return err
 				}
 				if s.cfg.DumpsInPage {
@@ -186,8 +195,10 @@ other versions capture dumps only.
 			case len(args) == 2:
 				return fmt.Errorf("expected page on or page off, got %q", strings.Join(args, " "))
 			case args[0] == "on" || args[0] == "off":
-				s.cfg.Dumps = args[0] == "on"
-				if err := s.commit(cmd.Context(), cmd.ErrOrStderr()); err != nil {
+				if err := s.commit(cmd.Context(), cmd.ErrOrStderr(), func(cfg *config.Config) error {
+					cfg.Dumps = args[0] == "on"
+					return nil
+				}); err != nil {
 					return err
 				}
 				cmd.Printf("dump capture %s\n", args[0])
@@ -242,17 +253,19 @@ view, job and request. Queue workers only report what happens inside their jobs.
 				if err := capture.Valid(kinds); err != nil {
 					return err
 				}
-				off := slices.DeleteFunc(slices.Clone(s.cfg.CaptureOff), func(k string) bool { return slices.Contains(kinds, k) })
-				if args[0] == "off" {
-					off = append(off, kinds...)
-				}
-				s.cfg.CaptureOff = nil
-				for _, k := range capture.Kinds {
-					if slices.Contains(off, k) {
-						s.cfg.CaptureOff = append(s.cfg.CaptureOff, k)
+				if err := s.commit(cmd.Context(), cmd.ErrOrStderr(), func(cfg *config.Config) error {
+					off := slices.DeleteFunc(slices.Clone(cfg.CaptureOff), func(k string) bool { return slices.Contains(kinds, k) })
+					if args[0] == "off" {
+						off = append(off, kinds...)
 					}
-				}
-				if err := s.commit(cmd.Context(), cmd.ErrOrStderr()); err != nil {
+					cfg.CaptureOff = nil
+					for _, k := range capture.Kinds {
+						if slices.Contains(off, k) {
+							cfg.CaptureOff = append(cfg.CaptureOff, k)
+						}
+					}
+					return nil
+				}); err != nil {
 					return err
 				}
 				cmd.Printf("capturing %s %s\n", strings.Join(kinds, ", "), args[0])

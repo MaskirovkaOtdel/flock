@@ -48,10 +48,9 @@ needed where wildcard DNS is overridden (company DNS policies, VPNs), and for al
 					return err
 				}
 				site.Parked = false // a parked site becomes linked so the domain can be stored
-				if err := s.cfg.Upsert(site); err != nil {
-					return err
-				}
-				if err := s.commit(cmd.Context(), cmd.ErrOrStderr()); err != nil {
+				if err := s.commit(cmd.Context(), cmd.ErrOrStderr(), func(cfg *config.Config) error {
+					return cfg.Upsert(site)
+				}); err != nil {
 					return err
 				}
 				scheme := "http"
@@ -79,10 +78,9 @@ needed where wildcard DNS is overridden (company DNS policies, VPNs), and for al
 				if !s.cfg.RemoveDomain(&site, args[0]) {
 					return fmt.Errorf("%s is not an extra domain of %s", args[0], site.Name)
 				}
-				if err := s.cfg.Upsert(site); err != nil {
-					return err
-				}
-				if err := s.commit(cmd.Context(), cmd.ErrOrStderr()); err != nil {
+				if err := s.commit(cmd.Context(), cmd.ErrOrStderr(), func(cfg *config.Config) error {
+					return cfg.Upsert(site)
+				}); err != nil {
 					return err
 				}
 				cmd.Printf("removed %s from %s\n", args[0], site.Name)

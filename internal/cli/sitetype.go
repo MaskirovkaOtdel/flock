@@ -27,13 +27,12 @@ func newTypeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := s.cfg.SetType(&site, args[0]); err != nil {
-				return err
-			}
-			if err := s.cfg.Upsert(site); err != nil {
-				return err
-			}
-			if err := s.commit(cmd.Context(), cmd.ErrOrStderr()); err != nil {
+			if err := s.commit(cmd.Context(), cmd.ErrOrStderr(), func(cfg *config.Config) error {
+				if err := cfg.SetType(&site, args[0]); err != nil {
+					return err
+				}
+				return cfg.Upsert(site)
+			}); err != nil {
 				return err
 			}
 			cmd.Printf("%s is served as a %s site\n", site.Name, config.TypeName(site.Kind()))

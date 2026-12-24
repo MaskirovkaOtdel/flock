@@ -95,11 +95,9 @@ func newLinkCommand() *cobra.Command {
 					site.NoWorktrees = existing.NoWorktrees
 				}
 			}
-			if err := s.cfg.Upsert(site); err != nil {
-				return err
-			}
-
-			if err := s.commit(cmd.Context(), cmd.ErrOrStderr()); err != nil {
+			if err := s.commit(cmd.Context(), cmd.ErrOrStderr(), func(cfg *config.Config) error {
+				return cfg.Upsert(site)
+			}); err != nil {
 				return err
 			}
 
@@ -144,11 +142,12 @@ func newUnlinkCommand() *cobra.Command {
 			if site.IsWorktree() {
 				return fmt.Errorf("%s is a git worktree of %s; it stops being served when you remove it with `git worktree remove`", site.Name, site.Parent)
 			}
-			if !s.cfg.Remove(site.Name) {
-				return fmt.Errorf("%s is served from a parked directory; use `flock unpark` on the parent instead", site.Name)
-			}
-
-			if err := s.commit(cmd.Context(), cmd.ErrOrStderr()); err != nil {
+			if err := s.commit(cmd.Context(), cmd.ErrOrStderr(), func(cfg *config.Config) error {
+				if !cfg.Remove(site.Name) {
+					return fmt.Errorf("%s is served from a parked directory; use `flock unpark` on the parent instead", site.Name)
+				}
+				return nil
+			}); err != nil {
 				return err
 			}
 			cmd.Printf("unlinked %s\n", site.Name)
@@ -172,11 +171,12 @@ func newParkCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if !slices.Contains(s.cfg.Parked, dir) {
-				s.cfg.Parked = append(s.cfg.Parked, dir)
-			}
-
-			if err := s.commit(cmd.Context(), cmd.ErrOrStderr()); err != nil {
+			if err := s.commit(cmd.Context(), cmd.ErrOrStderr(), func(cfg *config.Config) error {
+				if !slices.Contains(cfg.Parked, dir) {
+					cfg.Parked = append(cfg.Parked, dir)
+				}
+				return nil
+			}); err != nil {
 				return err
 			}
 			cmd.Printf("parked %s\n", dir)
@@ -201,13 +201,14 @@ func newUnparkCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			i := slices.Index(s.cfg.Parked, dir)
-			if i < 0 {
-				return fmt.Errorf("%s is not parked", dir)
-			}
-			s.cfg.Parked = slices.Delete(s.cfg.Parked, i, i+1)
-
-			if err := s.commit(cmd.Context(), cmd.ErrOrStderr()); err != nil {
+			if err := s.commit(cmd.Context(), cmd.ErrOrStderr(), func(cfg *config.Config) error {
+				i := slices.Index(cfg.Parked, dir)
+				if i < 0 {
+					return fmt.Errorf("%s is not parked", dir)
+				}
+				cfg.Parked = slices.Delete(cfg.Parked, i, i+1)
+				return nil
+			}); err != nil {
 				return err
 			}
 			cmd.Printf("forgot %s\n", dir)
@@ -259,10 +260,9 @@ func newSecureCommand(on bool) *cobra.Command {
 			if len(args) > 0 {
 				if p, ok := s.cfg.FindProxy(args[0]); ok {
 					p.Secured = on
-					if err := s.cfg.UpsertProxy(p); err != nil {
-						return err
-					}
-					if err := s.commit(cmd.Context(), cmd.ErrOrStderr()); err != nil {
+					if err := s.commit(cmd.Context(), cmd.ErrOrStderr(), func(cfg *config.Config) error {
+						return cfg.UpsertProxy(p)
+					}); err != nil {
 						return err
 					}
 					cmd.Printf("%s → %s\n", p.Name, proxyURL(s.cfg, p))
@@ -277,11 +277,9 @@ func newSecureCommand(on bool) *cobra.Command {
 			// Parked sites become linked so the setting can be stored.
 			site.Secured = on
 			site.Parked = false
-			if err := s.cfg.Upsert(site); err != nil {
-				return err
-			}
-
-			if err := s.commit(cmd.Context(), cmd.ErrOrStderr()); err != nil {
+			if err := s.commit(cmd.Context(), cmd.ErrOrStderr(), func(cfg *config.Config) error {
+				return cfg.Upsert(site)
+			}); err != nil {
 				return err
 			}
 

@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"flock/internal/certs"
+	"flock/internal/config"
 	"flock/internal/node"
 	"flock/internal/php"
 )
@@ -63,10 +64,14 @@ func newInstallCommand() *cobra.Command {
 			}
 
 			// Linux: a beta's package put the repository on its beta suite; the channel follows.
-			adoptRepoChannel(s.cfg)
-			if err := s.cfg.Save(s.root); err != nil {
+			cfg, err := config.Update(s.root, func(cfg *config.Config) error {
+				adoptRepoChannel(cfg)
+				return nil
+			})
+			if err != nil {
 				return err
 			}
+			s.cfg = cfg
 
 			bin, err := installBinary(s.root)
 			if err != nil {

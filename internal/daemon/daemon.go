@@ -555,19 +555,13 @@ func (d *daemon) Shutdown() { d.stop() }
 func (d *daemon) Root() string { return d.root }
 
 // Mutate implements api.Backend: it edits config.json and applies it.
-// Changes are serialised so two UI requests cannot overwrite each other's edits.
+// Changes are serialised so two UI requests cannot overwrite each other's edits, and
+// config.Update's lock keeps a CLI command's edit from overwriting them either.
 func (d *daemon) Mutate(change func(*config.Config) error) error {
 	d.mutateMu.Lock()
 	defer d.mutateMu.Unlock()
 
-	cfg, err := config.Load(d.root)
-	if err != nil {
-		return err
-	}
-	if err := change(cfg); err != nil {
-		return err
-	}
-	if err := cfg.Save(d.root); err != nil {
+	if _, err := config.Update(d.root, change); err != nil {
 		return err
 	}
 	return d.reload()

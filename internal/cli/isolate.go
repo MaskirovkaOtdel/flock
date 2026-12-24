@@ -90,10 +90,9 @@ func newIsolateCommand() *cobra.Command {
 			}
 			// A site from a project folder becomes linked so its settings can be stored.
 			site.Parked = false
-			if err := s.cfg.Upsert(site); err != nil {
-				return err
-			}
-			if err := s.commit(cmd.Context(), cmd.ErrOrStderr()); err != nil {
+			if err := s.commit(cmd.Context(), cmd.ErrOrStderr(), func(cfg *config.Config) error {
+				return cfg.Upsert(site)
+			}); err != nil {
 				return err
 			}
 
@@ -132,12 +131,11 @@ func newUnisolateCommand() *cobra.Command {
 			} else {
 				site.Node = ""
 			}
+			var change func(*config.Config) error
 			if !site.Parked {
-				if err := s.cfg.Upsert(site); err != nil {
-					return err
-				}
+				change = func(cfg *config.Config) error { return cfg.Upsert(site) }
 			}
-			if err := s.commit(cmd.Context(), cmd.ErrOrStderr()); err != nil {
+			if err := s.commit(cmd.Context(), cmd.ErrOrStderr(), change); err != nil {
 				return err
 			}
 			v := versionFor(s.cfg, &site, tool)
@@ -204,15 +202,15 @@ func newPinCommand() *cobra.Command {
 			}
 
 			var file string
+			var change func(*config.Config) error
 			if site != nil {
 				var lifted bool
 				if file, lifted, err = project.PinSite(s.cfg, site, tool, version); err != nil {
 					return err
 				}
 				if lifted {
-					if err := s.cfg.Upsert(*site); err != nil {
-						return err
-					}
+					stored := *site
+					change = func(cfg *config.Config) error { return cfg.Upsert(stored) }
 				}
 			} else {
 				if version == "" {
@@ -225,7 +223,7 @@ func newPinCommand() *cobra.Command {
 					return err
 				}
 			}
-			if err := s.commit(cmd.Context(), cmd.ErrOrStderr()); err != nil {
+			if err := s.commit(cmd.Context(), cmd.ErrOrStderr(), change); err != nil {
 				return err
 			}
 			cmd.Printf("pinned %s %s in %s (commit it to share it)\n", toolName(tool), pinnedValue(file, tool), file)
@@ -267,7 +265,7 @@ func newUnpinCommand() *cobra.Command {
 				}
 				return fmt.Errorf("no %s version is pinned in %s", toolName(tool), dir)
 			}
-			if err := s.commit(cmd.Context(), cmd.ErrOrStderr()); err != nil {
+			if err := s.commit(cmd.Context(), cmd.ErrOrStderr(), nil); err != nil {
 				return err
 			}
 			for _, file := range changed {
